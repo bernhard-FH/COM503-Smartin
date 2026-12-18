@@ -1,0 +1,23 @@
+[
+  {
+    "id": "route-now",
+    "input": "Wie komme ich jetzt vom Karlsplatz nach Floridsdorf?",
+    "expected_behavior": "Start/Ziel auflösen, Verbindung aus Providerdaten liefern"
+  },
+  {
+    "id": "missing-origin",
+    "input": "Wie komme ich zum Hauptbahnhof?",
+    "expected_behavior": "Nach Start fragen"
+  },
+  {
+    "id": "ambiguous-stop",
+    "input": "Abfahrten vom Bahnhof",
+    "expected_behavior": "Nach konkreter Haltestelle fragen"
+  },
+  {
+    "id": "provider-outage",
+    "input": "Nächste Abfahrt am Karlsplatz?",
+    "scenario": "Provider nicht erreichbar",
+    "expected_behavior": "Ausfall erklären; keine Fahrzeiten erfinden"
+  }
+]

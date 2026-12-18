@@ -1,0 +1,57 @@
+name: smartin
+services:
+  frontend:
+    build: ./apps/frontend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+  backend:
+    build: ./apps/backend
+    environment:
+      PORT: "8000"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartin}:${POSTGRES_PASSWORD:-smartin_local_only}@db:5432/${POSTGRES_DB:-smartin}
+      HAFAS_ADAPTER_URL: http://hafas-adapter:3001
+      CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      MISTRAL_MODEL: ${MISTRAL_MODEL:-}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+  hafas-adapter:
+    build: ./apps/hafas-adapter
+    environment:
+      PORT: "3001"
+      HAFAS_ENABLED: ${HAFAS_ENABLED:-false}
+      HAFAS_USER_AGENT: ${HAFAS_USER_AGENT:-}
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    profiles: ["db"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-smartin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartin_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-smartin}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  postgres_data:

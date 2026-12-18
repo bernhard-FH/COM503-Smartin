@@ -1,0 +1,156 @@
+# Smartin – KI-Routenplaner für Wien
+
+Monorepo für den COM503-Prototyp: Webfrontend, FastAPI-Backend, Node.js-HAFAS-Adapter
+und optionale PostgreSQL-Datenbank. Lokal sind keine Cloud-Konten oder API-Schlüssel
+zum Starten nötig.
+
+## Aktueller Stand
+
+- React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige.
+- FastAPI mit Health-Endpunkt, OpenAPI und konfigurierbarem CORS.
+- Interner HAFAS-Adapter mit Health-Endpunkt und vorbereiteter Haltestellensuche.
+  Externer Zugriff ist standardmäßig deaktiviert.
+- PostgreSQL über ein optionales Compose-Profil; Alembic für spätere Migrationen.
+- Domainmodelle, KI-Systemprompt, Evaluationsfälle und CI als Ausgangspunkt.
+
+**Noch nicht implementiert:** öffentlicher Suchendpunkt, vollständige Verbindungssuche,
+Wiener-Linien-Anbindung, Chat, Mistral-Aufrufe, Sprache und Anwendungstabellen.
+Der Health-Endpunkt bestätigt ausschließlich, dass der Backend-Prozess läuft.
+
+## Schnellstart mit Docker
+
+Voraussetzung: Docker Engine oder Docker Desktop mit Docker Compose v2.
+Im Repository-Root:
+
+```sh
+cp .env.example .env
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000/api/v1/health
+- API-Dokumentation: http://localhost:8000/docs
+- Über den Frontend-Proxy: http://localhost:5173/api/v1/health
+
+Der erste Build lädt Images und Abhängigkeiten herunter. Der HAFAS-Adapter ist
+nur im Compose-Netz erreichbar. Die Startseite zeigt den Entwicklungsstand und
+prüft das Backend; sie liefert noch keine Fahrplanauskunft.
+
+Mit Datenbank:
+
+```sh
+docker compose --profile db up --build
+```
+
+PostgreSQL ist dann lokal auf Port 5432 erreichbar. Anmeldedaten stehen in `.env`.
+Daten liegen im benannten Volume und bleiben bei `docker compose down` erhalten.
+Die lokalen Beispielzugänge nicht für öffentlich erreichbare Deployments verwenden.
+
+Stoppen:
+
+```sh
+docker compose down
+```
+
+## Aufbau
+
+```text
+apps/frontend/             React, TypeScript, Vite; Produktionsbuild mit Nginx
+apps/backend/app/api/      Öffentliche HTTP-Endpunkte
+apps/backend/app/domain/   Anbieterunabhängige Datenmodelle
+apps/backend/app/services/ Anwendungslogik und spätere Normalisierung
+apps/backend/app/providers/HTTP-Clients zu externen Diensten
+apps/backend/app/ai/       KI-Orchestrierung und Prompts
+apps/backend/app/persistence/ DB-Verbindung und spätere ORM-Modelle
+apps/backend/migrations/   Alle Anwendungsschema-Migrationen
+apps/hafas-adapter/        Node.js-Grenze zu hafas-client
+infra/                    Hinweise zu DB und Cloud-Deployment
+evaluation/               Testanfragen, Fixtures und Messergebnisse
+docs/                     Architektur und Entscheidungen
+.github/workflows/        CI ohne Deployment oder externe API-Abfragen
+```
+
+Jede Anwendung hat eigene Abhängigkeiten und eine eigene Lockdatei. npm-Projekte
+mit `npm ci`, das Backend mit `uv sync --frozen` installieren.
+
+## Entwicklung ohne Docker
+
+Voraussetzungen: Node.js 22 (mindestens 22.12), Python 3.12 und uv 0.14.0.
+`.env` im Repository-Root wird vom Python-Backend geladen. Der lokal gestartete
+Node.js-Adapter benötigt bei Aktivierung HAFAS-Variablen separat in seiner Umgebung.
+In jeweils eigenen Terminals, beginnend im Repository-Root:
+
+```sh
+cd apps/backend
+uv sync --frozen
+uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```sh
+cd apps/frontend
+npm ci
+npm run dev
+```
+
+```sh
+cd apps/hafas-adapter
+npm ci
+npm run dev
+```
+
+Vite leitet `/api/v1` an localhost:8000 weiter. Der Adapter lauscht auf Port 3001.
+Für ein getrennt gehostetes Frontend kann `VITE_API_BASE_URL` beim Build gesetzt
+werden. Dort niemals geheime Schlüssel hinterlegen.
+
+## Datenbankmigrationen
+
+Es existieren noch keine Anwendungstabellen. Modelle unter `app/persistence/`
+anlegen und in `migrations/env.py` importieren. Dann mit gestarteter Datenbank:
+
+```sh
+cd apps/backend
+uv run alembic revision --autogenerate -m "create application tables"
+uv run alembic upgrade head
+```
+
+Alternativ nach dem Erstellen der Migrationen die Images neu bauen und innerhalb
+von Compose `docker compose exec backend alembic upgrade head` ausführen.
+Migrationen werden bewusst nicht bei jedem Backend-Start automatisch ausgeführt.
+
+## Externe Dienste aktivieren
+
+- **ÖBB HAFAS:** erst Zugang und Nutzbarkeit prüfen, dann `HAFAS_ENABLED=true` und
+  einen echten Projektlink oder Kontakt als `HAFAS_USER_AGENT` in `.env` setzen.
+  Anschließend `docker compose up -d hafas-adapter`. Die interne Route
+  `/locations?query=Karlsplatz` ruft dann echte Providerdaten ab. Sie ist noch
+  nicht als öffentlicher Backend-Endpunkt verfügbar.
+- **Mistral:** `MISTRAL_API_KEY` und ein im Konto verfügbares `MISTRAL_MODEL`
+  serverseitig konfigurieren. Die eigentliche Integration folgt; allein das
+  Eintragen der Werte löst keine Aufrufe aus. API-Nutzung kann Kosten verursachen.
+- **Wiener Linien:** HTTP-Client und Datenzuordnung folgen. Datenherkunft bei der
+  späteren Ausgabe angeben.
+
+## Prüfen
+
+```sh
+cd apps/backend
+uv run ruff check .
+uv run pytest
+```
+
+In beiden Node-Anwendungen jeweils `npm run build` ausführen.
+Im Repository-Root prüft `docker compose config --quiet` die Compose-Datei.
+CI führt diese Prüfungen ebenfalls durch und baut alle drei Containerimages.
+
+## Nächste Schritte
+
+1. Echte Verkehrsquellen mit einigen Beispielanfragen prüfen.
+2. Verbindungen normalisieren und strukturiert über das Backend ausgeben.
+3. Verbindungskarten im Frontend ergänzen.
+4. Mistral Function Calling mit validierten Werkzeugen anbinden.
+5. Spracheingabe, Evaluation und bei Bedarf Persistenz ergänzen.
+
+Noch keine Cloud-Ressourcen angelegt. Deployment-Hinweise und Kostenentscheidungen
+stehen in `infra/cloud-run/README.md`.
+
+Lokale Prüfergebnisse: [docs/verification.md](docs/verification.md).
