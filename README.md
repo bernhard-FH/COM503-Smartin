@@ -4,6 +4,10 @@ Monorepo für den COM503-Prototyp: Webfrontend, FastAPI-Backend, Node.js-HAFAS-A
 und optionale PostgreSQL-Datenbank. Lokal sind keine Cloud-Konten oder API-Schlüssel
 zum Starten nötig.
 
+Neu im Team? Die [kurze Git-Anleitung](docs/git-workflow.md) erklärt unseren
+gemeinsamen Ablauf vom ersten Download bis zum Pull Request.
+Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.md](AGENTS.md).
+
 ## Aktueller Stand
 
 - React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige.
