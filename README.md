@@ -17,13 +17,16 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 - ÖBB-HAFAS: Haltestellensuche (`GET /api/v1/oebb/stops`), Verbindungssuche
   (`GET /api/v1/oebb/journeys`) und Abfahrten (`GET /api/v1/oebb/departures`), nur mit
   `HAFAS_ENABLED=true` und gesetztem `HAFAS_USER_AGENT`; sonst `503`. Das Frontend bietet dazu
-  Formulare für Verbindungen und Abfahrten (ohne Chat).
+  Formulare für Verbindungen und Abfahrten.
 - Interner HAFAS-Adapter mit Health-Endpunkt, Haltestellen-, Verbindungs- und Abfahrtssuche.
   Externer Zugriff ist standardmäßig deaktiviert.
 - PostgreSQL über ein optionales Compose-Profil; Alembic für spätere Migrationen.
 - Domainmodelle, KI-Systemprompt, Evaluationsfälle und CI als Ausgangspunkt.
 
-**Noch nicht implementiert:** Chat, Mistral-Aufrufe, Sprache und Anwendungstabellen.
+- Chat-Endpunkt `POST /api/v1/chat` mit Mistral Function Calling und Chatfenster im
+  Frontend (Antworttext plus Verbindungs- und Abfahrtskarten aus den Providerdaten).
+
+**Noch nicht implementiert:** Sprache und Anwendungstabellen.
 Der Health-Endpunkt bestätigt ausschließlich, dass der Backend-Prozess läuft.
 
 ## Schnellstart mit Docker
@@ -136,8 +139,10 @@ Migrationen werden bewusst nicht bei jedem Backend-Start automatisch ausgeführt
   `/api/v1/oebb/departures?stop=<id>` ab (echte Providerdaten, IDs aus
   der Haltestellensuche). Der Adapter selbst ist nicht öffentlich erreichbar.
 - **Mistral:** `MISTRAL_API_KEY` und ein im Konto verfügbares `MISTRAL_MODEL`
-  serverseitig konfigurieren. Die eigentliche Integration folgt; allein das
-  Eintragen der Werte löst keine Aufrufe aus. API-Nutzung kann Kosten verursachen.
+  serverseitig konfigurieren (Modell mit Function-Calling-Unterstützung). Erst ein
+  Aufruf von `POST /api/v1/chat` ruft Mistral auf, nicht der Start oder der Healthcheck;
+  ohne Konfiguration antwortet der Endpunkt mit `503`. API-Nutzung kann Kosten
+  verursachen, Tests verwenden nur Mocks.
 - **Wiener Linien:** öffentliche OGD-Schnittstelle ohne Schlüssel, bereits angebunden
   (`WIENERLINIEN_BASE_URL`). Haltestellenliste unter `apps/backend/data/`. Fair Use:
   Abfragen je Haltestelle höchstens alle 15 Sekunden (im Backend umgesetzt). Datenherkunft
@@ -171,9 +176,8 @@ CI führt diese Prüfungen ebenfalls durch und baut alle drei Containerimages.
 
 1. Echte Verkehrsquellen mit einigen Beispielanfragen prüfen.
 2. Verbindungen normalisieren und strukturiert über das Backend ausgeben.
-3. Verbindungskarten aus dem Chat heraus anzeigen (Formulare sind vorhanden).
-4. Mistral Function Calling mit validierten Werkzeugen anbinden.
-5. Spracheingabe, Evaluation und bei Bedarf Persistenz ergänzen.
+3. Chat verbessern (z. B. Abfahrten nach Linie filtern, Prompt und Evaluationsfälle schärfen).
+4. Spracheingabe, Evaluation und bei Bedarf Persistenz ergänzen.
 
 Noch keine Cloud-Ressourcen angelegt. Deployment-Hinweise und Kostenentscheidungen
 stehen in `infra/cloud-run/README.md`.

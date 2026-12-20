@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.chat import router as chat_router
 from app.api.health import router
 from app.api.oebb import router as oebb_router
 from app.api.transit import router as transit_router
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
     app.include_router(router, prefix="/api/v1")
     app.include_router(transit_router, prefix="/api/v1")
     app.include_router(oebb_router, prefix="/api/v1")
+    app.include_router(chat_router, prefix="/api/v1")
     return app
 
 
