@@ -12,13 +12,18 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 
 - React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige.
 - FastAPI mit Health-Endpunkt, OpenAPI und konfigurierbarem CORS.
-- Interner HAFAS-Adapter mit Health-Endpunkt und vorbereiteter Haltestellensuche.
+- Wiener Linien: Haltestellensuche (`GET /api/v1/stops`) und Echtzeit-Abfahrten
+  (`GET /api/v1/departures`) mit Abfahrts-Board im Frontend.
+- ÖBB-HAFAS: Haltestellensuche (`GET /api/v1/oebb/stops`), Verbindungssuche
+  (`GET /api/v1/oebb/journeys`) und Abfahrten (`GET /api/v1/oebb/departures`), nur mit
+  `HAFAS_ENABLED=true` und gesetztem `HAFAS_USER_AGENT`; sonst `503`. Das Frontend bietet dazu
+  Formulare für Verbindungen und Abfahrten (ohne Chat).
+- Interner HAFAS-Adapter mit Health-Endpunkt, Haltestellen-, Verbindungs- und Abfahrtssuche.
   Externer Zugriff ist standardmäßig deaktiviert.
 - PostgreSQL über ein optionales Compose-Profil; Alembic für spätere Migrationen.
 - Domainmodelle, KI-Systemprompt, Evaluationsfälle und CI als Ausgangspunkt.
 
-**Noch nicht implementiert:** öffentlicher Suchendpunkt, vollständige Verbindungssuche,
-Wiener-Linien-Anbindung, Chat, Mistral-Aufrufe, Sprache und Anwendungstabellen.
+**Noch nicht implementiert:** Chat, Mistral-Aufrufe, Sprache und Anwendungstabellen.
 Der Health-Endpunkt bestätigt ausschließlich, dass der Backend-Prozess läuft.
 
 ## Schnellstart mit Docker
@@ -125,14 +130,30 @@ Migrationen werden bewusst nicht bei jedem Backend-Start automatisch ausgeführt
 
 - **ÖBB HAFAS:** erst Zugang und Nutzbarkeit prüfen, dann `HAFAS_ENABLED=true` und
   einen echten Projektlink oder Kontakt als `HAFAS_USER_AGENT` in `.env` setzen.
-  Anschließend `docker compose up -d hafas-adapter`. Die interne Route
-  `/locations?query=Karlsplatz` ruft dann echte Providerdaten ab. Sie ist noch
-  nicht als öffentlicher Backend-Endpunkt verfügbar.
+  Anschließend `docker compose up -d hafas-adapter`. Das Backend ruft
+  den Adapter dann über `/api/v1/oebb/stops?query=Wien%20Hbf` und
+  `/api/v1/oebb/journeys?origin=<id>&destination=<id>` und
+  `/api/v1/oebb/departures?stop=<id>` ab (echte Providerdaten, IDs aus
+  der Haltestellensuche). Der Adapter selbst ist nicht öffentlich erreichbar.
 - **Mistral:** `MISTRAL_API_KEY` und ein im Konto verfügbares `MISTRAL_MODEL`
   serverseitig konfigurieren. Die eigentliche Integration folgt; allein das
   Eintragen der Werte löst keine Aufrufe aus. API-Nutzung kann Kosten verursachen.
-- **Wiener Linien:** HTTP-Client und Datenzuordnung folgen. Datenherkunft bei der
-  späteren Ausgabe angeben.
+- **Wiener Linien:** öffentliche OGD-Schnittstelle ohne Schlüssel, bereits angebunden
+  (`WIENERLINIEN_BASE_URL`). Haltestellenliste unter `apps/backend/data/`. Fair Use:
+  Abfragen je Haltestelle höchstens alle 15 Sekunden (im Backend umgesetzt). Datenherkunft
+  wird bei den Abfahrten angezeigt. Details: [docs/code-dokumentation.md](docs/code-dokumentation.md).
+
+## Datenquellen und Lizenzen
+
+- **Wiener Linien (Haltestellenliste und Echtzeit-Abfahrten):** Open Government Data der Wiener
+  Linien über die Datendrehscheibe der Stadt Wien, Lizenz CC BY.
+  Namensnennung: „Datenquelle: Stadt Wien – data.wien.gv.at; Wiener Linien“.
+  Details und Stand der Haltestellenliste: [apps/backend/data/README.md](apps/backend/data/README.md).
+  Lizenzversion und genauer Wortlaut sind noch auf der Datensatzseite bei data.gv.at zu bestätigen.
+- **ÖBB (HAFAS):** Abfragen laufen über die Bibliothek `hafas-client` mit dem ÖBB-Profil, einer
+  inoffiziellen Schnittstelle. Nutzungsbedingungen und Lizenz der Daten sind noch nicht geprüft;
+  vor einer öffentlichen Nutzung klären. `HAFAS_USER_AGENT` identifiziert das Projekt.
+- Die Datenherkunft wird im Frontend bei den Abfahrten und Verbindungen sowie im Seitenfuß angezeigt.
 
 ## Prüfen
 
@@ -150,11 +171,12 @@ CI führt diese Prüfungen ebenfalls durch und baut alle drei Containerimages.
 
 1. Echte Verkehrsquellen mit einigen Beispielanfragen prüfen.
 2. Verbindungen normalisieren und strukturiert über das Backend ausgeben.
-3. Verbindungskarten im Frontend ergänzen.
+3. Verbindungskarten aus dem Chat heraus anzeigen (Formulare sind vorhanden).
 4. Mistral Function Calling mit validierten Werkzeugen anbinden.
 5. Spracheingabe, Evaluation und bei Bedarf Persistenz ergänzen.
 
 Noch keine Cloud-Ressourcen angelegt. Deployment-Hinweise und Kostenentscheidungen
 stehen in `infra/cloud-run/README.md`.
 
+Code-Überblick: [docs/code-dokumentation.md](docs/code-dokumentation.md).
 Lokale Prüfergebnisse: [docs/verification.md](docs/verification.md).

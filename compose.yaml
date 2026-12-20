@@ -14,6 +14,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-smartin}:${POSTGRES_PASSWORD:-smartin_local_only}@db:5432/${POSTGRES_DB:-smartin}
       HAFAS_ADAPTER_URL: http://hafas-adapter:3001
       CORS_ORIGINS: '${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}'
+      WIENERLINIEN_BASE_URL: ${WIENERLINIEN_BASE_URL:-https://www.wienerlinien.at/ogd_realtime}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       MISTRAL_MODEL: ${MISTRAL_MODEL:-}
     ports:

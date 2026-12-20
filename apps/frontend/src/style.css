@@ -8,3 +8,30 @@ p { line-height: 1.6; }
 .label { text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.8rem; }
 section { margin-top: 40px; padding: 24px; background: white; border-radius: 16px; }
 a { color: #166453; }
+label { display: block; font-weight: 600; margin-bottom: 6px; }
+.row { display: flex; gap: 8px; }
+input { flex: 1; padding: 10px 12px; font: inherit; border: 1px solid #b9c7c2; border-radius: 8px; }
+button { padding: 10px 16px; font: inherit; border: 0; border-radius: 8px; background: #166453; color: white; cursor: pointer; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.link { padding: 0; background: none; color: #166453; text-decoration: underline; }
+.choices { list-style: none; padding: 0; display: grid; gap: 8px; }
+.choices button { width: 100%; text-align: left; background: #e7efec; color: #172f2b; }
+.error { color: #9b1c1c; }
+.departures { list-style: none; padding: 0; margin: 0; }
+.departures li { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #e3e9e6; }
+.line { font-weight: 700; background: #172f2b; color: white; border-radius: 6px; padding: 2px 8px; text-align: center; }
+.when small { color: #5c6f6a; }
+.source { font-size: 0.85rem; color: #5c6f6a; }
+
+.picker { margin-bottom: 16px; }
+.picked { margin: 8px 0 0; }
+.departures li.cancelled, .legs li.cancelled { opacity: 0.6; }
+.departures li.cancelled .when strong, .legs li.cancelled strong { color: #9b1c1c; }
+.journeys, .legs { list-style: none; padding: 0; margin: 0; }
+.journey { margin-top: 16px; padding: 12px 16px; border: 1px solid #e3e9e6; border-radius: 12px; }
+.journey .summary { margin: 0 0 8px; }
+.legs li { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid #e3e9e6; }
+.line.walk { background: #e7efec; color: #172f2b; font-weight: 600; font-size: 0.85rem; }
+input[type="datetime-local"] { flex: 0 1 260px; }
+.cancel-note { color: #9b1c1c; font-size: 0.9rem; }
+footer.source { margin-top: 24px; }

@@ -5,6 +5,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
+COPY data ./data
 COPY migrations ./migrations
 COPY alembic.ini ./
 RUN useradd --create-home appuser

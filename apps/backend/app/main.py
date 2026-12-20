@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router
+from app.api.oebb import router as oebb_router
+from app.api.transit import router as transit_router
 from app.config import get_settings
 
 
@@ -15,6 +17,8 @@ def create_app() -> FastAPI:
         allow_headers=["Content-Type"],
     )
     app.include_router(router, prefix="/api/v1")
+    app.include_router(transit_router, prefix="/api/v1")
+    app.include_router(oebb_router, prefix="/api/v1")
     return app
 
 
