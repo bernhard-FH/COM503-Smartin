@@ -10,7 +10,8 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 
 ## Aktueller Stand
 
-- React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige.
+- React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige; responsives Layout für
+  Smartphones (ab 320 px Breite), Tablets und Desktop.
 - FastAPI mit Health-Endpunkt, OpenAPI und konfigurierbarem CORS.
 - Wiener Linien: Haltestellensuche (`GET /api/v1/stops`) und Echtzeit-Abfahrten
   (`GET /api/v1/departures`) mit Abfahrts-Board im Frontend.

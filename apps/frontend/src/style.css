@@ -1,5 +1,6 @@
 * { box-sizing: border-box; }
-body { margin: 0; background: #f3f5f2; color: #172f2b; font-family: system-ui, sans-serif; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: #f3f5f2; color: #172f2b; font-family: system-ui, sans-serif; overflow-wrap: anywhere; }
 main { max-width: 760px; margin: 12vh auto; padding: 24px; }
 h1 { font-size: clamp(3rem, 9vw, 5rem); margin: 16px 0; letter-spacing: -0.05em; }
 h2 { font-size: 1.3rem; }
@@ -10,10 +11,9 @@ section { margin-top: 40px; padding: 24px; background: white; border-radius: 16p
 a { color: #166453; }
 label { display: block; font-weight: 600; margin-bottom: 6px; }
 .row { display: flex; gap: 8px; }
-input { flex: 1; padding: 10px 12px; font: inherit; border: 1px solid #b9c7c2; border-radius: 8px; }
+input { flex: 1; min-width: 0; padding: 10px 12px; font: inherit; border: 1px solid #b9c7c2; border-radius: 8px; }
 button { padding: 10px 16px; font: inherit; border: 0; border-radius: 8px; background: #166453; color: white; cursor: pointer; }
 button:disabled { opacity: 0.55; cursor: default; }
-.chat-input-row input { min-width: 0; }
 .voice-button {
   display: inline-flex;
   width: 44px;
@@ -39,7 +39,7 @@ button.link { padding: 0; background: none; color: #166453; text-decoration: und
 .choices button { width: 100%; text-align: left; background: #e7efec; color: #172f2b; }
 .error { color: #9b1c1c; }
 .departures { list-style: none; padding: 0; margin: 0; }
-.departures li { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #e3e9e6; }
+.departures li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid #e3e9e6; }
 .line { font-weight: 700; background: #172f2b; color: white; border-radius: 6px; padding: 2px 8px; text-align: center; }
 .when small { color: #5c6f6a; }
 .source { font-size: 0.85rem; color: #5c6f6a; }
@@ -51,7 +51,7 @@ button.link { padding: 0; background: none; color: #166453; text-decoration: und
 .journeys, .legs { list-style: none; padding: 0; margin: 0; }
 .journey { margin-top: 16px; padding: 12px 16px; border: 1px solid #e3e9e6; border-radius: 12px; }
 .journey .summary { margin: 0 0 8px; }
-.legs li { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid #e3e9e6; }
+.legs li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid #e3e9e6; }
 .line.walk { background: #e7efec; color: #172f2b; font-weight: 600; font-size: 0.85rem; }
 input[type="datetime-local"] { flex: 0 1 260px; }
 .cancel-note { color: #9b1c1c; font-size: 0.9rem; }
@@ -71,6 +71,56 @@ footer.source { margin-top: 24px; }
 .chat-empty p { margin: 0 0 8px; }
 .chat-examples { display: flex; flex-wrap: wrap; gap: 8px; }
 .chat-examples button { background: #e7efec; color: #172f2b; text-align: left; }
+
+/* Touch-Geräte (auch Tablets und Querformat): Tippflächen mindestens 44px hoch */
+@media (pointer: coarse), (max-width: 600px) {
+  button, input { min-height: 44px; }
+  button { touch-action: manipulation; }
+  section > a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Smartphones im Querformat: wenig Höhe, daher weniger Abstand */
+@media (max-height: 500px) {
+  main { margin-block: 0; }
+  section { margin-top: 16px; }
+}
+
+/* Smartphones im Hochformat */
+@media (max-width: 600px) {
+  main { margin: 0 auto; padding: 16px 12px; }
+  h1 { font-size: 2.5rem; margin: 8px 0; }
+  .intro { font-size: 1.1rem; margin: 8px 0; }
+  section { margin-top: 16px; padding: 16px; border-radius: 12px; }
+  section > h2 { margin-top: 0; }
+
+  /* Zusatzangaben unter die Uhrzeit, damit das Fahrtziel genug Platz hat */
+  .departures li { gap: 10px; }
+  .towards { hyphens: auto; }
+  .departures .line, .legs .line { padding: 2px 4px; }
+  .when { max-width: 104px; text-align: right; }
+  .when small { display: block; }
+  .legs li { grid-template-columns: 60px minmax(0, 1fr); gap: 10px; }
+  .journey { padding: 12px; }
+
+  .chat-log { padding: 0; }
+  .chat-msg { padding: 4px 12px; }
+  .chat-msg.assistant { max-width: 100%; }
+
+  input[type="datetime-local"] { flex: 1 1 auto; }
+  .row:has(input[type="datetime-local"]) { flex-direction: column; }
+}
+
+/* Sehr schmal bzw. verschachtelt im Chat: Uhrzeit unter das Fahrtziel statt daneben */
+@media (max-width: 440px) {
+  .chat-msg .departures li { grid-template-columns: 56px minmax(0, 1fr); row-gap: 2px; }
+  .chat-msg .when { grid-column: 2; max-width: none; text-align: left; }
+  .chat-msg .when small { display: inline; }
+}
+@media (max-width: 340px) {
+  .departures li { grid-template-columns: 56px minmax(0, 1fr); row-gap: 2px; }
+  .when { grid-column: 2; max-width: none; text-align: left; }
+  .when small { display: inline; }
+}
 
 @media (max-width: 480px) {
   .chat-input-row { flex-wrap: wrap; }
