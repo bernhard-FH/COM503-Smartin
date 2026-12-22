@@ -1,15 +1,63 @@
-import type { HealthResponse } from '../types/api';
+import type { Departure, HealthResponse, Journey, Stop } from '../types/api';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '');
 
+async function getJson(path: string, signal: AbortSignal): Promise<unknown> {
+  const response = await fetch(`${baseUrl}${path}`, { signal });
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string') {
+        detail = body.detail;
+      }
+    } catch { /* Antwort ohne JSON-Inhalt */ }
+    throw new Error(detail || `Backend meldet HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
 export async function getHealth(signal: AbortSignal): Promise<HealthResponse> {
-  const response = await fetch(`${baseUrl}/health`, { signal });
-  if (!response.ok) throw new Error(`Backend meldet HTTP ${response.status}`);
-  const payload: unknown = await response.json();
+  const payload = await getJson('/health', signal);
   if (!payload || typeof payload !== 'object' ||
       !('status' in payload) || payload.status !== 'ok' ||
       !('service' in payload) || payload.service !== 'smartin-backend') {
     throw new Error('Unerwartete Backend-Antwort');
   }
   return payload as HealthResponse;
+}
+
+export async function searchStops(query: string, signal: AbortSignal): Promise<Stop[]> {
+  const payload = await getJson(`/stops?query=${encodeURIComponent(query)}`, signal);
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as Stop[];
+}
+
+export async function getDepartures(diva: string, signal: AbortSignal): Promise<Departure[]> {
+  const payload = await getJson(`/departures?diva=${encodeURIComponent(diva)}`, signal);
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as Departure[];
+}
+
+export async function searchOebbStops(query: string, signal: AbortSignal): Promise<Stop[]> {
+  const payload = await getJson(`/oebb/stops?query=${encodeURIComponent(query)}`, signal);
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as Stop[];
+}
+
+/** `departure`: ISO-8601; ohne Zeitzone gilt im Backend Europe/Vienna. Ohne Angabe: jetzt. */
+export async function getOebbJourneys(
+  origin: string, destination: string, departure: string | null, signal: AbortSignal,
+): Promise<Journey[]> {
+  const params = new URLSearchParams({ origin, destination });
+  if (departure) params.set('departure', departure);
+  const payload = await getJson(`/oebb/journeys?${params}`, signal);
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as Journey[];
+}
+
+export async function getOebbDepartures(stop: string, signal: AbortSignal): Promise<Departure[]> {
+  const payload = await getJson(`/oebb/departures?stop=${encodeURIComponent(stop)}`, signal);
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as Departure[];
 }

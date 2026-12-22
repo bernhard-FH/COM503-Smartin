@@ -12,3 +12,27 @@ class HafasProvider:
             response = await client.get(f"{self.base_url}/locations", params={"query": query})
             response.raise_for_status()
             return response.json()["locations"]
+
+    async def search_journeys(
+        self, origin: str, destination: str, departure: str | None, results: int
+    ) -> dict:
+        """Rohantwort des Adapters. `departure` ist ISO-8601 mit Zeitzonen-Offset."""
+        params: dict[str, str | int] = {"from": origin, "to": destination, "results": results}
+        if departure:
+            params["departure"] = departure
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(f"{self.base_url}/journeys", params=params)
+            response.raise_for_status()
+            return response.json()
+
+    async def get_departures(
+        self, stop: str, when: str | None, duration: int, results: int
+    ) -> dict:
+        """Rohantwort des Adapters. `when` ist ISO-8601 mit Zeitzonen-Offset."""
+        params: dict[str, str | int] = {"stop": stop, "duration": duration, "results": results}
+        if when:
+            params["when"] = when
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(f"{self.base_url}/departures", params=params)
+            response.raise_for_status()
+            return response.json()
