@@ -26,7 +26,7 @@ function LegRow({ leg }: { leg: Leg }) {
   </li>;
 }
 
-function JourneyCard({ journey }: { journey: Journey }) {
+export function JourneyCard({ journey }: { journey: Journey }) {
   const first = journey.legs[0];
   const last = journey.legs[journey.legs.length - 1];
   const minutes = Math.round(

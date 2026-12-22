@@ -44,3 +44,15 @@ export interface Journey {
   fetched_at: string;
   legs: Leg[];
 }
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** Antwort von `POST /chat`: `journeys`/`departures` sind unveränderte Providerdaten. */
+export interface ChatResponse {
+  reply: string;
+  journeys: Journey[];
+  departures: Departure[];
+}

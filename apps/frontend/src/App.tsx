@@ -1,4 +1,5 @@
 import { BackendStatus } from './components/BackendStatus';
+import { Chat } from './components/Chat';
 import { DepartureBoard } from './components/DepartureBoard';
 import { JourneySearch } from './components/JourneySearch';
 import { OebbDepartures } from './components/OebbDepartures';
@@ -11,7 +12,11 @@ export default function App() {
     <section aria-labelledby="status-title">
       <h2 id="status-title">Das Grundgerüst steht.</h2>
       <BackendStatus />
-      <p>Chat, Verbindungssuche und Spracheingabe werden im nächsten Schritt ergänzt.</p>
+      <p>Im Chat kannst du deine Frage eintippen oder einsprechen.</p>
+    </section>
+    <section aria-labelledby="chat-title">
+      <h2 id="chat-title">Chat</h2>
+      <Chat />
     </section>
     <section aria-labelledby="departures-title">
       <h2 id="departures-title">Abfahrten (Wiener Linien)</h2>

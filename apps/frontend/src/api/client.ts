@@ -1,19 +1,23 @@
-import type { Departure, HealthResponse, Journey, Stop } from '../types/api';
+import type {
+  ChatMessage, ChatResponse, Departure, HealthResponse, Journey, Stop,
+} from '../types/api';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '');
 
+async function failure(response: Response): Promise<Error> {
+  let detail = '';
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string') {
+      detail = body.detail;
+    }
+  } catch { /* Antwort ohne JSON-Inhalt */ }
+  return new Error(detail || `Backend meldet HTTP ${response.status}`);
+}
+
 async function getJson(path: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`${baseUrl}${path}`, { signal });
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const body: unknown = await response.json();
-      if (body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string') {
-        detail = body.detail;
-      }
-    } catch { /* Antwort ohne JSON-Inhalt */ }
-    throw new Error(detail || `Backend meldet HTTP ${response.status}`);
-  }
+  if (!response.ok) throw await failure(response);
   return response.json();
 }
 
@@ -60,4 +64,26 @@ export async function getOebbDepartures(stop: string, signal: AbortSignal): Prom
   const payload = await getJson(`/oebb/departures?stop=${encodeURIComponent(stop)}`, signal);
   if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
   return payload as Departure[];
+}
+
+/** Der Verlauf wird bei jeder Anfrage mitgeschickt; die letzte Nachricht ist vom Nutzer. */
+export async function postChat(messages: ChatMessage[], signal: AbortSignal): Promise<ChatResponse> {
+  const response = await fetch(`${baseUrl}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages }),
+    signal,
+  });
+  if (!response.ok) throw await failure(response);
+  const payload: unknown = await response.json();
+  if (!payload || typeof payload !== 'object' || !('reply' in payload) ||
+      typeof payload.reply !== 'string') {
+    throw new Error('Unerwartete Backend-Antwort');
+  }
+  const { journeys, departures } = payload as Partial<ChatResponse>;
+  return {
+    reply: payload.reply,
+    journeys: Array.isArray(journeys) ? journeys : [],
+    departures: Array.isArray(departures) ? departures : [],
+  };
 }

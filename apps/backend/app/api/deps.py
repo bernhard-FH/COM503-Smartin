@@ -1,5 +1,8 @@
 from functools import lru_cache
 
+from app.ai.client import MistralClient
+from app.ai.orchestrator import ChatOrchestrator
+from app.ai.tools import TransitTools
 from app.config import get_settings
 from app.providers.hafas import HafasProvider
 from app.providers.wienerlinien import WienerLinienProvider
@@ -34,3 +37,17 @@ def get_journey_service() -> JourneyService:
 @lru_cache
 def get_hafas_departure_service() -> HafasDepartureService:
     return HafasDepartureService(HafasProvider(get_settings().hafas_adapter_url))
+
+
+@lru_cache
+def get_chat_orchestrator() -> ChatOrchestrator:
+    settings = get_settings()
+    client = MistralClient(settings.mistral_api_key.get_secret_value(), settings.mistral_model)
+    tools = TransitTools(
+        get_stop_search(),
+        get_departure_service(),
+        get_hafas_stop_service(),
+        get_hafas_departure_service(),
+        get_journey_service(),
+    )
+    return ChatOrchestrator(client, tools)

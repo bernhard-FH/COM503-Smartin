@@ -22,7 +22,7 @@ Datenfluss (ausgebaut: Health und Wiener-Linien-Abfahrten; HAFAS und KI noch nic
 ```text
 Browser → Frontend (Nginx/Vite) → /api/v1 → FastAPI → WienerLinienProvider → Wiener Linien OGD
                                               ├→ HafasProvider → HAFAS-Adapter → ÖBB HAFAS (nur mit HAFAS_ENABLED=true)
-                                              ├→ (später) KI-Modul → Mistral
+                                              ├→ KI-Modul (ChatOrchestrator) → Mistral API, Werkzeuge → Services
                                               └→ (optional) PostgreSQL
 ```
 
@@ -42,7 +42,9 @@ Browser → Frontend (Nginx/Vite) → /api/v1 → FastAPI → WienerLinienProvid
 | HAFAS-Adapter: `/health`, `/locations`, `/journeys`, `/departures` | implementiert (Echtabfragen nur mit `HAFAS_ENABLED=true`) |
 | Frontend: Startseite mit Backend-Statusanzeige | implementiert |
 | Datenbank-Verbindung (lazy), Alembic-Setup | vorbereitet, keine Tabellen/Migrationen |
-| KI (Mistral), Chat, Sprache | **nicht implementiert** (nur README bzw. Systemprompt) |
+| Chat `POST /api/v1/chat` (`MistralClient`, `TransitTools`, `ChatOrchestrator`) | implementiert, Tests mit Mocks, zusätzlich manuell mit `mistral-small-latest` und echten Providerdaten geprüft; `503` ohne Konfiguration |
+| Frontend: Chatfenster (`Chat`) | implementiert, im Browser mit echtem Backend geprüft (Desktop und schmale Ansicht) |
+| Sprache | **nicht implementiert** |
 
 ## 3. Backend (`apps/backend`)
 
@@ -84,8 +86,8 @@ unbekannte Variablen werden ignoriert).
 | `HAFAS_ADAPTER_URL` | `http://localhost:3001` | Adresse des Node-Adapters |
 | `WIENERLINIEN_BASE_URL` | `https://www.wienerlinien.at/ogd_realtime` | Echtzeit-OGD der Wiener Linien (öffentlich, kein Schlüssel) |
 | `WIENERLINIEN_STOPS_CSV` | `apps/backend/data/wienerlinien-ogd-haltestellen.csv` | Pfad zur Haltestellenliste |
-| `MISTRAL_API_KEY` | leer (`SecretStr`) | vorgesehen für KI, noch ungenutzt |
-| `MISTRAL_MODEL` | leer | vorgesehen für KI, noch ungenutzt |
+| `MISTRAL_API_KEY` | leer (`SecretStr`) | Schlüssel für `POST /api/v1/chat` (nur Backend) |
+| `MISTRAL_MODEL` | leer | Modellname mit Function Calling, im Mistral-Konto verfügbar |
 | `CORS_ORIGINS` | `["http://localhost:5173","http://127.0.0.1:5173"]` | JSON-Liste erlaubter Origins |
 
 `get_settings()` ist mit `lru_cache` versehen; Änderungen an der Umgebung wirken
@@ -107,7 +109,19 @@ Automatische Doku: `/docs` (Swagger), `/openapi.json`.
 | GET | `/api/v1/oebb/stops?query=…` | `200` Liste von `Stop` (`provider="oebb-hafas"`, max. 5) | `422` bei `query` unter 2 oder über 120 Zeichen, `502` ÖBB-Auskunft nicht erreichbar, `503` HAFAS nicht aktiviert |
 | GET | `/api/v1/oebb/journeys?origin=…&destination=…[&departure=…][&results=…]` | `200` Liste von `Journey` (max. 5, `provider="oebb-hafas"`) | `422` ungültige ID/Zeit/`results` oder Start gleich Ziel, `502`, `503` wie oben |
 | GET | `/api/v1/oebb/departures?stop=…[&when=…][&duration=…][&results=…]` | `200` Liste von `Departure` (`oebb-hafas`), nach Zeit sortiert | `422` ungültige ID/Zeit/Grenzen, `502`, `503` wie oben |
+| POST | `/api/v1/chat` | `200 {reply, journeys, departures}` | `422` ungültiger Verlauf (leer, über 20 Nachrichten, über 2000 Zeichen, letzte Nachricht nicht vom Nutzer), `502` KI/Antwort unbrauchbar, `503` Mistral nicht konfiguriert, `504` Zeitüberschreitung |
 | GET | `/api/v1/departures?diva=…` | `200` Liste von `Departure`, nach Zeit sortiert | `404` unbekannte DIVA, `422` ungültiges Format, `502` Wiener Linien nicht erreichbar |
+
+`/chat`: Anfrage `{"messages": [{"role": "user"|"assistant", "content": "…"}]}`; der Client
+sendet den Verlauf mit, der Server speichert nichts. Das Modell ruft nur die festen Werkzeuge
+`search_stops`, `get_departures` und `search_journeys` auf (Argumente werden validiert,
+höchstens 5 Runden und 8 Werkzeugaufrufe). `journeys`/`departures` enthalten die
+unveränderten Providerdaten (`source`, `fetched_at`), `reply` ist nur der erklärende Text.
+Fällt eine Datenquelle aus, erhält das Modell einen Fehler und muss das benennen.
+`get_departures` hat einen optionalen Filter `line` (z. B. `U6`, `40A`, `S1`, Kategorie `REX`):
+Groß-/Kleinschreibung und Leerzeichen zählen nicht, `S1` trifft nicht `S15`. Mit Filter ruft
+ÖBB-HAFAS 20 Abfahrten in 120 Minuten ab, damit die Linie vorkommt; ohne Treffer enthält die
+Werkzeugantwort einen Hinweis und es erscheinen keine Karten im Chat.
 
 `/oebb/stops`: `provider_id` ist die **HAFAS-ID** (z. B. `1290401` = Wien Hbf (U)), nicht die
 DIVA-Nummer. Es werden nur Haltestellen/Bahnhöfe geliefert (keine Adressen/POIs). Quellen werden
@@ -259,10 +273,13 @@ src/components/DepartureBoard.tsx  Haltestellensuche und Abfahrtsliste
 src/components/StopPicker.tsx      ÖBB-Haltestellensuche mit Auswahl bei Mehrdeutigkeit
 src/components/JourneySearch.tsx   ÖBB-Verbindungen (Von/Nach/Zeit)
 src/components/OebbDepartures.tsx  ÖBB-Abfahrtstafel
+src/components/Chat.tsx            Chatfenster (Verlauf, Eingabe, Karten)
+src/components/ChatText.tsx        sichere Darstellung der Modellantwort (Absätze, Listen, Fettdruck)
 src/format.ts                Zeitformate (Europe/Vienna), Fehlertext-Helfer
 src/api/client.ts            getHealth, searchStops, getDepartures, searchOebbStops,
-                             getOebbJourneys, getOebbDepartures
-src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey
+                             getOebbJourneys, getOebbDepartures, postChat
+src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey, ChatMessage,
+                             ChatResponse
 ```
 
 - `DepartureBoard`: Suchfeld (mind. 2 Zeichen) → bei einem Treffer direkt Abfahrten, bei mehreren
@@ -279,6 +296,13 @@ src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey
 - `OebbDepartures`: Haltestelle wählen → nächste 15 Abfahrten, „entfällt“ bei Ausfall, bei
   Bahnhöfen die genaue Haltestelle je Abfahrt, Quelle/Stand und „Aktualisieren“ (kein
   automatisches Nachladen).
+- `Chat`: Eingabe (max. 2000 Zeichen, Enter sendet) und Verlauf. Der Verlauf liegt nur im
+  Browser und wird bei jeder Anfrage mitgeschickt (letzte 20 Nachrichten). Die Antwort erscheint
+  als Text (`ChatText`, nie als HTML) mit darunter `JourneyCard` bzw. den ersten 5 Abfahrten aus
+  den Providerdaten sowie Quelle und Stand. Fehler (`detail` des Backends, z. B. `503` ohne
+  Mistral-Konfiguration) erscheinen als Fehlermeldung im Verlauf. „Neuer Chat“ bricht eine
+  laufende Anfrage ab und leert den Verlauf. Beispielfragen erscheinen bei leerem Verlauf.
+  Nginx erlaubt für `/api/v1/chat` 150 s Antwortzeit.
 - Geprüft nur mit einem Mock-Backend (Testdaten) im Browser: Auswahl bei mehreren Treffern,
   automatische Auswahl bei einem Treffer, Verbindungen mit Prognose/ohne Prognose/ausfallend,
   Abfahrten. Nicht geprüft: echtes Backend, Fehleranzeige, Mobilansicht.
@@ -295,7 +319,8 @@ src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey
 - Produktion (`nginx.conf`, Port 8080): `/api/` und `/openapi.json` → `backend:8000`,
   `/api-docs/` → Backend-`/docs`, sonst SPA-Fallback auf `index.html`.
 - `VITE_*`-Variablen sind öffentlich – keine Geheimnisse.
-- Build: `npm run build` = `tsc --noEmit` + `vite build`. Es gibt noch keine Frontend-Tests.
+- Build: `npm run build` = `tsc --noEmit` + `vite build`. Es gibt noch keine Frontend-Tests; das Chatfenster wurde manuell im Browser gegen das echte
+  Backend geprüft.
 
 ## 6. Betrieb
 
