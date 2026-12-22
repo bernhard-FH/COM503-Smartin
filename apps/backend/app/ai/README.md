@@ -10,6 +10,7 @@
 
 Die KI interpretiert Anfragen; Fahrzeiten kommen ausschließlich aus Providerdaten und werden
 unverändert in der Antwort mitgeliefert. Start/Ziel bei Mehrdeutigkeit nachfragen.
-API-Schlüssel nur im Backend verwenden. STT und TTS separat ergänzen.
+API-Schlüssel nur im Backend verwenden. Die Spracheingabe (STT) läuft im Browser und liefert
+nur Text an den Chat-Endpunkt; eine Sprachausgabe (TTS) gibt es noch nicht.
 Modellnamen über `MISTRAL_MODEL` konfigurieren (Function Calling erforderlich).
 Tests verwenden Mocks und rufen Mistral nicht auf.

@@ -7,12 +7,13 @@ Dateien. Beachte zusätzliche `AGENTS.md` in Unterordnern für deren Bereich.
 ## Projekt und Ziel
 
 Smartin ist ein COM503-Studienprototyp für KI-gestützte Fahrplanauskunft in Wien.
-Nutzer sollen Verbindungen per Chat und später per Sprache erfragen können.
+Nutzer können Verbindungen per Chat und per Spracheingabe im Browser erfragen.
 Wir arbeiten mit zwei Frontend- und zwei Backend-Entwicklern in einem Monorepo.
 Bevorzuge kleine, verständliche Änderungen, die sich gemeinsam lokal starten lassen.
 
-Zum Zeitpunkt der Einrichtung existiert ein startfähiges Grundgerüst. Vollständige
-Verbindungssuche, Chat, Mistral-Aufrufe und Sprache sind noch nicht implementiert.
+Implementiert sind Abfahrten (Wiener Linien, ÖBB), Verbindungssuche (ÖBB), Chat mit
+Mistral Function Calling, Spracheingabe und ein responsives Frontend. ÖBB-Abfragen und Chat
+benötigen Konfiguration. Sprachausgabe und Anwendungstabellen sind noch nicht implementiert.
 Prüfe den aktuellen Code, bevor du Funktionen als vorhanden beschreibst.
 
 ## Aufbau und Grenzen

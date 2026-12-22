@@ -1,7 +1,7 @@
 # Code-Dokumentation
 
-Stand: Grundgerüst (Commit `a88c6de`) plus Wiener-Linien-Anbindung (Haltestellensuche,
-Abfahrten, Frontend-Board; noch nicht committet). Diese Seite beschreibt, was im Code
+Stand: 22.12.2026, einschließlich Wiener-Linien- und HAFAS-Anbindung, Chat, Spracheingabe
+und responsivem Layout. Diese Seite beschreibt, was im Code
 **tatsächlich vorhanden** ist. Geplantes ist als solches markiert. Ergänzend:
 [README](../README.md), [Architektur](architecture.md),
 [Entscheidungen](decisions.md), [Prüfung](verification.md).
@@ -17,7 +17,7 @@ Smartin ist ein Monorepo aus drei Anwendungen und einer optionalen Datenbank:
 | `apps/hafas-adapter` | Node.js 22, Fastify 5, `hafas-client` (ÖBB-Profil) | 3001 | nur Backend (Compose-Netz) |
 | PostgreSQL 17 | Compose-Profil `db` | 5432 | Backend (optional) |
 
-Datenfluss (ausgebaut: Health und Wiener-Linien-Abfahrten; HAFAS und KI noch nicht):
+Datenfluss (HAFAS nur mit `HAFAS_ENABLED=true`, KI nur mit Mistral-Konfiguration):
 
 ```text
 Browser → Frontend (Nginx/Vite) → /api/v1 → FastAPI → WienerLinienProvider → Wiener Linien OGD
@@ -44,7 +44,9 @@ Browser → Frontend (Nginx/Vite) → /api/v1 → FastAPI → WienerLinienProvid
 | Datenbank-Verbindung (lazy), Alembic-Setup | vorbereitet, keine Tabellen/Migrationen |
 | Chat `POST /api/v1/chat` (`MistralClient`, `TransitTools`, `ChatOrchestrator`) | implementiert, Tests mit Mocks, zusätzlich manuell mit `mistral-small-latest` und echten Providerdaten geprüft; `503` ohne Konfiguration |
 | Frontend: Chatfenster (`Chat`) | implementiert, im Browser mit echtem Backend geprüft (Desktop und schmale Ansicht) |
-| Sprache | **nicht implementiert** |
+| Frontend: Spracheingabe im Chat (Web Speech API des Browsers) | implementiert, manuell mit Mikrofon in Mozilla Firefox geprüft; keine automatisierten Tests, abhängig von Browser und Mikrofonberechtigung |
+| Frontend: responsives Layout (ab 320 px Breite) | implementiert, in Edge mit simulierten Bildschirmgrößen und Testdaten geprüft; echte Geräte und Safari offen |
+| Sprachausgabe | **nicht implementiert** |
 
 ## 3. Backend (`apps/backend`)
 
@@ -56,7 +58,8 @@ app/
   config.py        Settings (pydantic-settings), get_settings() (gecacht)
   api/health.py    Router mit GET /health
   api/transit.py   Router mit GET /stops und GET /departures
-  api/oebb.py      Router mit GET /oebb/stops (ÖBB-HAFAS)
+  api/oebb.py      Router mit GET /oebb/stops, /oebb/journeys, /oebb/departures (ÖBB-HAFAS)
+  api/chat.py      Router mit POST /chat
   api/deps.py      gemeinsame Service-Instanzen (lru_cache)
   domain/transit.py  Pydantic-Modelle Stop, Departure, Leg, Journey
   providers/hafas.py HafasProvider (httpx-Client zum Node-Adapter)
@@ -68,11 +71,14 @@ app/
   services/hafas_departures.py  HafasDepartureService, parse_departures()
   services/vienna.py       as_aware(): Zeiten ohne Zone gelten als Europe/Vienna
   services/departures.py   DepartureService (15-s-Speicher), parse_monitor()
-  ai/              leer (README) + prompts/system.md
+  ai/client.py     MistralClient (Chat-Completions-API)
+  ai/tools.py      TransitTools: feste Werkzeuge mit Validierung
+  ai/orchestrator.py  ChatOrchestrator (Schleife Modell ↔ Werkzeuge)
+  ai/prompts/system.md  Systemprompt
 data/              Wiener-Linien-OGD: haltestellen.csv, version.csv
 migrations/        Alembic (env.py, script.py.mako, versions/ leer)
 tests/             test_bootstrap, test_departures, test_stop_search, test_transit_api,
-                   test_hafas_stops, test_hafas_journeys, test_hafas_departures
+                   test_hafas_stops, test_hafas_journeys, test_hafas_departures, test_chat
 ```
 
 ### 3.2 Konfiguration – `app/config.py`
@@ -214,10 +220,16 @@ nicht unter 15 Sekunden, sonst droht eine IP-Sperre.
 
 ### 3.8 KI (`app/ai`)
 
-Nur Platzhalter: `prompts/system.md` (Smartin-Rolle: nur Werkzeugergebnisse nutzen,
-nichts erfinden, bei fehlendem Start/Ziel nachfragen, fehlende Echtzeitdaten und
-Quellenausfälle benennen) und README mit den geplanten Modulen `client.py`,
-`tools.py`, `orchestrator.py`.
+- `client.py` – `MistralClient`: ruft die Chat-Completions-API auf (Timeout 30 s, Temperatur 0,2).
+  Ohne `MISTRAL_API_KEY` oder `MISTRAL_MODEL` wirft er `MistralNotConfiguredError` (→ `503`).
+- `tools.py` – `TransitTools`: führt `search_stops`, `get_departures` und `search_journeys` über
+  dieselben Services wie die HTTP-Routen aus. Unbekannte Namen und ungültige Argumente werden
+  abgelehnt; Fehler gehen als `{"error": …}` an das Modell zurück.
+- `orchestrator.py` – `ChatOrchestrator`: Schleife zwischen Modell und Werkzeugen, höchstens
+  5 Runden und 8 Werkzeugaufrufe, sonst `ChatLimitError` (→ `502`). Sammelt Verbindungen und
+  Abfahrten unverändert für die Antwort und ergänzt den Prompt um die aktuelle Wiener Zeit.
+- `prompts/system.md`: Smartin-Rolle (nur Werkzeugergebnisse nutzen, nichts erfinden, bei
+  fehlendem Start/Ziel nachfragen, fehlende Echtzeitdaten und Quellenausfälle benennen).
 
 ### 3.9 Tests und Qualität
 
@@ -273,8 +285,9 @@ src/components/DepartureBoard.tsx  Haltestellensuche und Abfahrtsliste
 src/components/StopPicker.tsx      ÖBB-Haltestellensuche mit Auswahl bei Mehrdeutigkeit
 src/components/JourneySearch.tsx   ÖBB-Verbindungen (Von/Nach/Zeit)
 src/components/OebbDepartures.tsx  ÖBB-Abfahrtstafel
-src/components/Chat.tsx            Chatfenster (Verlauf, Eingabe, Karten)
+src/components/Chat.tsx            Chatfenster (Verlauf, Text- und Spracheingabe, Karten)
 src/components/ChatText.tsx        sichere Darstellung der Modellantwort (Absätze, Listen, Fettdruck)
+src/style.css                Gestaltung und responsive Regeln (Media Queries)
 src/format.ts                Zeitformate (Europe/Vienna), Fehlertext-Helfer
 src/api/client.ts            getHealth, searchStops, getDepartures, searchOebbStops,
                              getOebbJourneys, getOebbDepartures, postChat
@@ -303,9 +316,11 @@ src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey, Chat
   Mistral-Konfiguration) erscheinen als Fehlermeldung im Verlauf. „Neuer Chat“ bricht eine
   laufende Anfrage ab und leert den Verlauf. Beispielfragen erscheinen bei leerem Verlauf.
   Nginx erlaubt für `/api/v1/chat` 150 s Antwortzeit.
+- Spracheingabe (in `Chat`): siehe [5.1](#51-spracheingabe).
+- Layout auf kleinen Bildschirmen: siehe [5.2](#52-responsives-layout).
 - Geprüft nur mit einem Mock-Backend (Testdaten) im Browser: Auswahl bei mehreren Treffern,
   automatische Auswahl bei einem Treffer, Verbindungen mit Prognose/ohne Prognose/ausfallend,
-  Abfahrten. Nicht geprüft: echtes Backend, Fehleranzeige, Mobilansicht.
+  Abfahrten. Nicht geprüft: echtes Backend, Fehleranzeige. Mobilansicht: siehe 5.2.
 
 - `api/client.ts`: Basis-URL aus `VITE_API_BASE_URL` (Standard `/api/v1`, abschließender
   `/` wird entfernt). `getHealth` wirft bei Nicht-2xx oder unerwarteter Antwortform
@@ -321,6 +336,50 @@ src/types/api.ts             HealthResponse, Stop, Departure, Leg, Journey, Chat
 - `VITE_*`-Variablen sind öffentlich – keine Geheimnisse.
 - Build: `npm run build` = `tsc --noEmit` + `vite build`. Es gibt noch keine Frontend-Tests; das Chatfenster wurde manuell im Browser gegen das echte
   Backend geprüft.
+
+### 5.1 Spracheingabe
+
+Die Spracherkennung läuft über die Web Speech API des Browsers (`SpeechRecognition` bzw.
+`webkitSpeechRecognition`), nicht über das Backend. Es gibt dafür weder einen eigenen Endpunkt
+noch Umgebungsvariablen oder zusätzliche Abhängigkeiten.
+
+Ablauf:
+
+1. Klick auf das Mikrofon startet die Aufnahme (Sprache `de-AT`, eine Äußerung, keine
+   Zwischenergebnisse). Ein weiterer Klick beendet sie.
+2. Der erkannte Text wird an den vorhandenen Text im Eingabefeld angehängt (insgesamt höchstens
+   2000 Zeichen). Er wird **nicht automatisch gesendet** und kann vorher bearbeitet werden.
+3. „Senden“ schickt nur den Text an `POST /api/v1/chat`, wie bei getippten Fragen.
+
+- **Zahlwörter:** `normalizeGermanNumberWords()` wandelt ausgeschriebene Zahlen bis 9999 in
+  Ziffern um, z. B. „Linie einundzwanzig“ → „Linie 21“. Zahlen als Teil eines Namens
+  („Siebenhirten“) bleiben unverändert.
+- **Abbruch:** Senden, „Neuer Chat“ und das Verlassen der Komponente brechen eine laufende
+  Aufnahme ab. Während auf eine Antwort gewartet wird, ist das Mikrofon deaktiviert.
+- **Fehler:** Eigene Meldungen gibt es für verweigerten Zugriff, keine erkannte Sprache, fehlendes
+  Mikrofon und nicht erreichbaren Erkennungsdienst. Tippen bleibt immer möglich.
+- **Ohne Browserunterstützung** ist der Knopf deaktiviert und ein Hinweis erscheint.
+- **Voraussetzungen:** Mikrofonberechtigung und ein sicherer Kontext, also HTTPS oder `localhost`.
+- **Datenschutz:** Je nach Browser wird Audio an dessen Spracherkennungsdienst übertragen. Das
+  Smartin-Backend erhält kein Audio.
+
+### 5.2 Responsives Layout
+
+Alle Regeln stehen in `src/style.css`; die Komponenten sind für alle Bildschirmgrößen gleich.
+
+| Media Query | Wirkung |
+| --- | --- |
+| `pointer: coarse` oder bis 600 px Breite | Knöpfe, Eingabefelder und der Link zur API-Dokumentation mindestens 44 px hoch |
+| bis 500 px Höhe | kleinere Abstände (Smartphones im Querformat) |
+| bis 600 px Breite | kompakte Überschrift und Abstände; „geplant“/„keine Echtzeit“ unter der Uhrzeit; Datum und Suchknopf untereinander |
+| bis 480 px Breite | Chat-Eingabefeld über die volle Breite, Mikrofon und „Senden“ darunter |
+| bis 440 px Breite | Abfahrten im Chat: Uhrzeit unter dem Fahrtziel |
+| bis 340 px Breite | alle Abfahrtslisten: Uhrzeit unter dem Fahrtziel |
+
+Ohne Media Query gilt: Lange Wörter und Links brechen um (`overflow-wrap: anywhere`), Textspalten
+verwenden `minmax(0, 1fr)` und Eingabefelder `min-width: 0`. Das verhindert seitliches Scrollen und
+sollte bei neuen Listen und Formularen beibehalten werden. Prüfergebnisse:
+[verification.md](verification.md).
 
 ## 6. Betrieb
 

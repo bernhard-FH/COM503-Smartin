@@ -20,3 +20,36 @@ Die Backend-Tests benötigen eine Umgebung, die die Thread-/Eventloop-Kommunikat
 von Starlette TestClient erlaubt. In der eingeschränkten Sandbox blieb TestClient
 hängen; außerhalb der Sandbox bestanden beide Tests. Die aktuelle Starlette-Version
 meldet eine Deprecation-Warnung zur TestClient-Nutzung mit httpx.
+
+# Prüfung des responsiven Layouts – 22.12.2026
+
+Automatisierter Browserlauf in Microsoft Edge gegen den Vite-Entwicklungsserver. Alle
+API-Antworten waren gekennzeichnete Testdaten, auch mit sehr langen Haltestellennamen.
+
+| Ansicht | Größen (px) |
+| --- | --- |
+| Smartphone Hochformat | 320×568, 360×800, 390×844, 430×932 |
+| Smartphone Querformat | 568×320, 844×390 |
+| Tablet | 768×1024 |
+| Desktop | 1280×800 |
+
+Erfolgreich geprüft:
+
+- Kein seitliches Scrollen und keine abgeschnittenen Inhalte in allen acht Größen. Vorher war die
+  Seite im Hochformat mit langen Namen rund 467 px breit.
+- Tippflächen auf Smartphones und Tablet mindestens 44 px hoch.
+- Chat, Abfahrten und Verbindungssuche bedienbar, keine JavaScript-Fehler.
+- Desktop-Ansicht im Vergleich vorher/nachher ohne sichtbare Layoutänderung.
+- TypeScript-Prüfung und Produktionsbuild des Frontends.
+
+Nicht geprüft: echte Smartphones, Safari/iOS, Bildschirmtastatur und echtes Backend. Das Testskript
+ist nicht Teil des Repositorys.
+
+# Prüfung der Spracheingabe – 22.12.2026
+
+Erfolgreich geprüft:
+
+- Spracheingabe mit echtem Mikrofon in Mozilla Firefox (manueller Test).
+- Umwandlung von Zahlwörtern in Ziffern anhand von Beispielen.
+
+Nicht dokumentiert geprüft: andere Browser, Smartphones und die einzelnen Fehlermeldungen.

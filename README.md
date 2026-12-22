@@ -49,8 +49,9 @@ docker compose up --build
 - Über den Frontend-Proxy: http://localhost:5173/api/v1/health
 
 Der erste Build lädt Images und Abhängigkeiten herunter. Der HAFAS-Adapter ist
-nur im Compose-Netz erreichbar. Die Startseite zeigt den Entwicklungsstand und
-prüft das Backend; sie liefert noch keine Fahrplanauskunft.
+nur im Compose-Netz erreichbar. Die Startseite prüft das Backend und bietet Chat, Abfahrten
+und Verbindungssuche. Ohne weitere Konfiguration funktionieren die Abfahrten der Wiener Linien;
+Chat und ÖBB-Abfragen benötigen die Einstellungen unter „Externe Dienste aktivieren“.
 
 Mit Datenbank:
 
