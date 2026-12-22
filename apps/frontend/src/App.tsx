@@ -12,7 +12,7 @@ export default function App() {
     <section aria-labelledby="status-title">
       <h2 id="status-title">Das Grundgerüst steht.</h2>
       <BackendStatus />
-      <p>Die Spracheingabe wird im nächsten Schritt ergänzt.</p>
+      <p>Im Chat kannst du deine Frage eintippen oder einsprechen.</p>
     </section>
     <section aria-labelledby="chat-title">
       <h2 id="chat-title">Chat</h2>

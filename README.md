@@ -25,8 +25,11 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 
 - Chat-Endpunkt `POST /api/v1/chat` mit Mistral Function Calling und Chatfenster im
   Frontend (Antworttext plus Verbindungs- und Abfahrtskarten aus den Providerdaten).
+- Spracheingabe im Chat über die Web Speech API des Browsers; abhängig von Browser und
+  Mikrofonberechtigung. Der erkannte Text kann vor dem Senden bearbeitet werden. Der Browser
+  kann Audio an seinen Spracherkennungsdienst übertragen; das Smartin-Backend erhält den Text.
 
-**Noch nicht implementiert:** Sprache und Anwendungstabellen.
+**Noch nicht implementiert:** Anwendungstabellen.
 Der Health-Endpunkt bestätigt ausschließlich, dass der Backend-Prozess läuft.
 
 ## Schnellstart mit Docker
@@ -177,7 +180,7 @@ CI führt diese Prüfungen ebenfalls durch und baut alle drei Containerimages.
 1. Echte Verkehrsquellen mit einigen Beispielanfragen prüfen.
 2. Verbindungen normalisieren und strukturiert über das Backend ausgeben.
 3. Chat verbessern (z. B. Abfahrten nach Linie filtern, Prompt und Evaluationsfälle schärfen).
-4. Spracheingabe, Evaluation und bei Bedarf Persistenz ergänzen.
+4. Evaluation und bei Bedarf Persistenz ergänzen.
 
 Noch keine Cloud-Ressourcen angelegt. Deployment-Hinweise und Kostenentscheidungen
 stehen in `infra/cloud-run/README.md`.
