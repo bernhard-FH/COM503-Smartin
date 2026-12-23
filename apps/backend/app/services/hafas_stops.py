@@ -1,6 +1,6 @@
 from typing import Protocol
 
-from app.domain.transit import Stop
+from app.domain.transit import Location, NearbyStop, Stop
 
 SOURCE = "oebb-hafas"
 STOP_TYPES = {"stop", "station"}
@@ -8,6 +8,10 @@ STOP_TYPES = {"stop", "station"}
 
 class LocationProvider(Protocol):
     async def search_stops(self, query: str) -> list[dict]: ...
+
+    async def nearby_stops(
+        self, latitude: float, longitude: float, distance: int, results: int
+    ) -> list[dict]: ...
 
 
 class HafasStopService:
@@ -23,6 +27,22 @@ class HafasStopService:
 
     async def search(self, query: str) -> list[Stop]:
         return parse_locations(await self._provider.search_stops(query))
+
+    async def nearby(self, location: Location, radius_m: int, limit: int) -> list[NearbyStop]:
+        """Haltestellen im Umkreis, nach Entfernung sortiert.
+
+        An ÖBB gehen nur auf 4 Nachkommastellen (rund 10 m) gerundete Koordinaten.
+        """
+        raw = await self._provider.nearby_stops(
+            round(location.latitude, 4), round(location.longitude, 4), radius_m, limit
+        )
+        distances = {str(item.get("id")): item.get("distance") for item in raw}
+        found = [
+            NearbyStop(**stop.model_dump(), distance_m=round(distances[stop.provider_id]))
+            for stop in parse_locations(raw)
+            if distances.get(stop.provider_id) is not None
+        ]
+        return sorted(found, key=lambda stop: stop.distance_m)[:limit]
 
 
 def parse_locations(locations: list[dict]) -> list[Stop]:

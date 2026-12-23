@@ -13,6 +13,21 @@ class HafasProvider:
             response.raise_for_status()
             return response.json()["locations"]
 
+    async def nearby_stops(
+        self, latitude: float, longitude: float, distance: int, results: int
+    ) -> list[dict]:
+        """POST statt GET, damit der Standort nicht über URLs in Zugriffslogs landet."""
+        body = {
+            "latitude": latitude,
+            "longitude": longitude,
+            "distance": distance,
+            "results": results,
+        }
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(f"{self.base_url}/nearby", json=body)
+            response.raise_for_status()
+            return response.json()["locations"]
+
     async def search_journeys(
         self, origin: str, destination: str, departure: str | None, results: int
     ) -> dict:

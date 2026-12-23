@@ -28,6 +28,9 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 - Spracheingabe im Chat über die Web Speech API des Browsers; abhängig von Browser und
   Mikrofonberechtigung. Der erkannte Text kann vor dem Senden bearbeitet werden. Der Browser
   kann Audio an seinen Spracherkennungsdienst übertragen; das Smartin-Backend erhält den Text.
+- Standort (GPS) im Chat, nur nach Freigabe im Browser: Smartin findet die nächste passende
+  Haltestelle, z. B. für „Wann fährt die nächste U6 in meiner Nähe?“. Die KI erhält Haltestellen
+  und Entfernungen, nicht die Koordinaten. Benötigt HTTPS oder `localhost`.
 
 **Noch nicht implementiert:** Anwendungstabellen.
 Der Health-Endpunkt bestätigt ausschließlich, dass der Backend-Prozess läuft.

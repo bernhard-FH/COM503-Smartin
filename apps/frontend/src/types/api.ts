@@ -50,6 +50,13 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Vom Nutzer freigegebener Standort; `accuracy` in Metern. */
+export interface UserLocation {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+}
+
 /** Antwort von `POST /chat`: `journeys`/`departures` sind unveränderte Providerdaten. */
 export interface ChatResponse {
   reply: string;

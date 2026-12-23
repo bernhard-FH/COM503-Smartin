@@ -1,11 +1,13 @@
 import csv
+import math
 import re
 import unicodedata
 from pathlib import Path
 
-from app.domain.transit import Stop
+from app.domain.transit import Location, NearbyStop, Stop
 
 SOURCE = "wienerlinien"
+EARTH_RADIUS_M = 6_371_000
 
 
 def normalize(text: str) -> str:
@@ -14,6 +16,16 @@ def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+
+
+def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Luftlinie in Metern (Haversine)."""
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    a = (
+        math.sin((phi2 - phi1) / 2) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    )
+    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
 
 
 class StopSearchService:
@@ -26,11 +38,12 @@ class StopSearchService:
     def __init__(self, csv_path: Path) -> None:
         self._csv_path = csv_path
         self._stops: list[tuple[str, Stop]] | None = None
+        self._coordinates: dict[str, tuple[float, float]] = {}
 
     def _load(self) -> list[tuple[str, Stop]]:
         if self._stops is None:
             with self._csv_path.open(encoding="utf-8-sig", newline="") as file:
-                rows = csv.DictReader(file, delimiter=";")
+                rows = list(csv.DictReader(file, delimiter=";"))
                 self._stops = [
                     (
                         normalize(row["PlatformText"]),
@@ -43,11 +56,29 @@ class StopSearchService:
                     for row in rows
                     if row.get("DIVA") and row.get("PlatformText")
                 ]
+                self._coordinates = {
+                    row["DIVA"].strip(): (float(row["Latitude"]), float(row["Longitude"]))
+                    for row in rows
+                    if row.get("DIVA") and row.get("Latitude") and row.get("Longitude")
+                }
         return self._stops
 
     def get(self, diva: str) -> Stop | None:
         """Haltestelle zur DIVA-Nummer oder None, wenn sie nicht in der Liste steht."""
         return next((stop for _, stop in self._load() if stop.provider_id == diva), None)
+
+    def nearby(self, location: Location, radius_m: int, limit: int) -> list[NearbyStop]:
+        """Nächstgelegene Haltestellen im Umkreis, nach Luftlinie sortiert."""
+        found: list[NearbyStop] = []
+        for _, stop in self._load():
+            position = self._coordinates.get(stop.provider_id)
+            if position is None:
+                continue
+            distance = distance_m(location.latitude, location.longitude, *position)
+            if distance <= radius_m:
+                found.append(NearbyStop(**stop.model_dump(), distance_m=round(distance)))
+        found.sort(key=lambda stop: stop.distance_m)
+        return found[:limit]
 
     def search(self, query: str, limit: int = 5) -> list[Stop]:
         """Treffer nach Güte: exakt, Präfix, Wortanfänge, enthalten.

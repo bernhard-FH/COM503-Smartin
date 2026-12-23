@@ -32,6 +32,7 @@ Browser → Frontend (Nginx/Vite) → /api/v1 → FastAPI → WienerLinienProvid
 | --- | --- |
 | Health-Endpunkt `GET /api/v1/health` | implementiert, getestet |
 | Haltestellensuche `GET /api/v1/stops` (Wiener Linien, lokale CSV) | implementiert, getestet |
+| Standort im Chat (`find_nearby_stops`, siehe 3.10) | implementiert, getestet mit Mocks und simuliertem GPS, zusätzlich manuell im Browser mit Mistral (Einschränkung siehe 3.10); Smartphone und ÖBB-Umkreissuche nicht dokumentiert geprüft |
 | Abfahrten `GET /api/v1/departures` (Wiener Linien Echtzeit, 15-s-Speicher) | implementiert, getestet |
 | Frontend: Abfahrts-Board (Suche, Auswahl, Abfahrtsliste) | implementiert, im Browser geprüft |
 | CORS, Konfiguration über Umgebungsvariablen | implementiert |
@@ -237,6 +238,36 @@ Ruff: Zeilenlänge 100, Regeln `E`, `F`, `I`. Pytest: `testpaths=tests`, `python
 Hinweis aus [verification.md](verification.md): `TestClient` kann in eingeschränkten
 Sandboxes hängen.
 
+### 3.10 Standort (GPS)
+
+Ziel: die nächste zur Frage passende Haltestelle finden, ohne dass der Nutzer sie nennt.
+
+1. Der Standort-Knopf im Chat (`src/location.ts`, `Chat.tsx`) fragt den Browser um Erlaubnis.
+   Solange er aktiv ist, wird der Standort bei jeder Frage neu bestimmt (höchstens 1 Minute alt,
+   Zeitlimit 10 s). Schlägt das fehl, wird die Frage ohne Standort gesendet.
+2. `POST /api/v1/chat` nimmt optional `location` an:
+   `{"latitude": 48.2, "longitude": 16.37, "accuracy": 20}` (`accuracy` in Metern, optional;
+   ungültige Werte → `422`).
+3. Nur dann bietet der `ChatOrchestrator` dem Modell `find_nearby_stops(source, line?)` an. Die
+   Koordinaten stehen weder im Prompt noch in den Argumenten oder Werkzeugantworten.
+4. Mit der gefundenen ID ruft das Modell wie gewohnt `get_departures` oder `search_journeys` auf.
+
+Regeln:
+
+- Umkreis 1500 m, höchstens 5 Haltestellen, sortiert nach `distance_m` (Luftlinie, nicht Gehweg).
+- `wienerlinien`: Berechnung lokal aus den Koordinaten der Haltestellenliste
+  (`StopSearchService.nearby`). `oebb`: `POST /nearby` am Adapter (`HafasStopService.nearby`).
+- Mit `line` kommt nur die nächste Haltestelle mit dieser Linie. Die Haltestellenliste enthält
+  keine Linien, daher werden bis zu 8 nächstgelegene Haltestellen nacheinander über ihre aktuellen
+  Abfahrten geprüft. Außerhalb der Betriebszeit gibt es deshalb keinen Treffer.
+- Ist der Standort ungenauer als 300 m, soll das Modell nachfragen.
+- Datenschutz: Koordinaten werden nicht gespeichert oder geloggt (`POST` statt URL-Parameter) und
+  für ÖBB auf 4 Nachkommastellen (rund 10 m) gerundet. Namen naher Haltestellen erhält Mistral.
+
+Tests: `tests/test_nearby.py`. Manueller Test im Browser mit Mistral: Die Antwort nannte eine
+plausible Entfernung. Ob sie stimmt, ist nicht gesichert, weil der vom Browser verwendete
+Standort nicht bekannt war. Offen ist daher ein Vergleich an einem bekannten Standort.
+
 ## 4. HAFAS-Adapter (`apps/hafas-adapter`)
 
 Kapselt die JavaScript-Bibliothek `hafas-client` mit dem ÖBB-Profil.
@@ -250,6 +281,9 @@ Kapselt die JavaScript-Bibliothek `hafas-client` mit dem ÖBB-Profil.
     Schema-Validierung) → `{locations: [...]}` (max. 5 Treffer).
     HAFAS deaktiviert → **503**; Providerfehler → **502** (Fehler wird geloggt).
     Es werden nur Haltestellen/Bahnhöfe geliefert (keine Adressen/POIs).
+  - `POST /nearby` mit `{latitude, longitude, distance?, results?}` (`distance`: 1–5000 m, Standard
+    1500; `results`: 1–10, Standard 5) → `{locations: [...]}` mit `distance` in Metern. Fehler wie
+    bei `/locations`.
   - `GET /journeys?from=…&to=…[&departure=…][&results=…]` (`from`/`to`: numerische HAFAS-IDs;
     `departure`: ISO-8601 mit Offset, Standard jetzt; `results`: 1–5, Standard 3) →
     `{journeys: [...], realtimeDataUpdatedAt}` (Rohdaten von `hafas-client`, ohne Stopovers,

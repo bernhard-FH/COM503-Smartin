@@ -27,6 +27,38 @@ server.get<{ Querystring: { query: string } }>('/locations', {
   }
 });
 
+// POST, damit der Standort des Nutzers nicht über die URL in den Request-Logs landet.
+server.post<{
+  Body: { latitude: number; longitude: number; distance?: number; results?: number };
+}>('/nearby', {
+  schema: {
+    body: {
+      type: 'object', additionalProperties: false, required: ['latitude', 'longitude'],
+      properties: {
+        latitude: { type: 'number', minimum: -90, maximum: 90 },
+        longitude: { type: 'number', minimum: -180, maximum: 180 },
+        // Umkreis in Metern
+        distance: { type: 'integer', minimum: 1, maximum: 5000, default: 1500 },
+        results: { type: 'integer', minimum: 1, maximum: 10, default: 5 },
+      },
+    },
+  },
+}, async (request, reply) => {
+  if (!hafas) return reply.code(503).send({ error: 'HAFAS is disabled; configure access first' });
+  const { latitude, longitude, distance, results } = request.body;
+  try {
+    const locations = await hafas.nearby({ type: 'location', latitude, longitude }, {
+      distance: distance ?? 1500, results: results ?? 5, stops: true, poi: false,
+    });
+    return { locations };
+  } catch (error) {
+    // Nur der Fehlercode: die Fehlerdetails können die Anfrage samt Koordinaten enthalten.
+    const code = (error as { code?: unknown } | null)?.code;
+    request.log.warn({ code }, 'HAFAS nearby request failed');
+    return reply.code(502).send({ error: 'Transport provider unavailable' });
+  }
+});
+
 server.get<{ Querystring: { from: string; to: string; departure?: string; results?: number } }>(
   '/journeys',
   {

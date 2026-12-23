@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { postChat } from '../api/client';
 import { isDelayed, message, stamp, time } from '../format';
-import type { Departure, Journey } from '../types/api';
+import { getLocation, locationAvailable } from '../location';
+import type { Departure, Journey, UserLocation } from '../types/api';
 import { ChatText } from './ChatText';
 import { JourneyCard } from './JourneySearch';
 
@@ -195,6 +196,10 @@ export function Chat() {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState('');
+  const [locationOn, setLocationOn] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locationInfo, setLocationInfo] = useState('');
+  const [locationError, setLocationError] = useState('');
   const controller = useRef<AbortController | null>(null);
   const voiceRecognition = useRef<SpeechRecognitionLike | null>(null);
   const nextId = useRef(0);
@@ -271,6 +276,28 @@ export function Chat() {
     }
   }
 
+  /** Fragt den Standort ab; bei Fehlern wird die Freigabe im Chat ausgeschaltet. */
+  async function locate(): Promise<UserLocation | null> {
+    try {
+      const location = await getLocation();
+      setLocationInfo(`auf etwa ${Math.max(1, Math.round(location.accuracy))} m genau`);
+      setLocationError('');
+      return location;
+    } catch (e) {
+      setLocationOn(false);
+      setLocationError(message(e));
+      return null;
+    }
+  }
+
+  async function toggleLocation() {
+    setLocationError('');
+    if (locationOn) { setLocationOn(false); return; }
+    setLocating(true);
+    if (await locate()) setLocationOn(true);
+    setLocating(false);
+  }
+
   async function send(content: string) {
     const trimmed = content.trim();
     if (!trimmed || busy) return;
@@ -285,7 +312,10 @@ export function Chat() {
     const current = new AbortController();
     controller.current = current;
     try {
-      const answer = await postChat(history, current.signal);
+      // Bei jeder Frage neu abfragen: Nutzer sind unterwegs. Ohne Standort geht die Frage trotzdem raus.
+      const location = locationOn ? await locate() : null;
+      if (current.signal.aborted) return;
+      const answer = await postChat(history, location, current.signal);
       if (current.signal.aborted) return;
       setEntries((all) => [...all, {
         id: nextId.current++, role: 'assistant', content: answer.reply,
@@ -308,6 +338,7 @@ export function Chat() {
   }
 
   const speechRecognitionAvailable = Boolean(getSpeechRecognitionConstructor());
+  const canLocate = locationAvailable();
 
   return <div className="chat">
     <ol className="chat-log" ref={log} aria-live="polite" aria-label="Chatverlauf">
@@ -341,8 +372,27 @@ export function Chat() {
           <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
         </svg>
       </button>
+      <button type="button" className={`voice-button location-button${locationOn ? ' is-active' : ''}`}
+              disabled={busy || locating || !canLocate} aria-pressed={locationOn}
+              aria-label="Standort verwenden"
+              title={locationOn ? 'Standort nicht mehr verwenden' : 'Standort verwenden'}
+              onClick={() => void toggleLocation()}>
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+          <path d="M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z" />
+          <circle cx="12" cy="10" r="2.5" />
+        </svg>
+      </button>
       <button type="submit" disabled={busy || !text.trim()}>Senden</button>
     </form>
+    {locating && <p className="voice-status" role="status">Standort wird ermittelt …</p>}
+    {locationOn && <p className="source" role="status">
+      Standort aktiv ({locationInfo}). Er wird mit jeder Frage an Smartin und bei ÖBB-Fragen gerundet an
+      die ÖBB gesendet, aber nicht gespeichert. Die KI erhält nur Haltestellen in deiner Nähe.
+    </p>}
+    {locationError && <p className="error" role="alert">{locationError}</p>}
+    {!canLocate && <p className="source">
+      Standort ist hier nicht verfügbar (nötig sind ein unterstützter Browser und HTTPS oder localhost).
+    </p>}
     {listening && <p className="voice-status" role="status">Ich höre zu … Sprich jetzt deine Frage.</p>}
     {voiceError && <p className="error" role="alert">{voiceError}</p>}
     {!speechRecognitionAvailable &&

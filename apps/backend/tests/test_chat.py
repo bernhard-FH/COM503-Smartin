@@ -63,8 +63,10 @@ class ScriptedModel:
     def __init__(self, *responses):
         self.responses = list(responses)
         self.calls: list[list[dict]] = []
+        self.tool_names: list[str] = []
 
     async def chat(self, messages, tools):
+        self.tool_names = [tool["function"]["name"] for tool in tools]
         self.calls.append([dict(m) for m in messages])
         return self.responses.pop(0)
 
@@ -74,7 +76,8 @@ class FakeRunner:
         self.result = result or ToolResult('{"ok": true}')
         self.executed: list[tuple[str, object]] = []
 
-    async def execute(self, name, raw_arguments):
+    async def execute(self, name, raw_arguments, location=None):
+        self.location = location
         self.executed.append((name, raw_arguments))
         return self.result
 
@@ -325,9 +328,10 @@ def test_empty_reply_is_error():
 class FakeOrchestrator:
     def __init__(self, result=None, error=None):
         self.result, self.error, self.history = result, error, None
+        self.location = None
 
-    async def run(self, history, now):
-        self.history = history
+    async def run(self, history, now, location=None):
+        self.history, self.location = history, location
         if self.error:
             raise self.error
         return self.result

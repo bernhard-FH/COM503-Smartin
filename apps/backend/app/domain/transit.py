@@ -7,6 +7,20 @@ class Stop(BaseModel):
     name: str
 
 
+class Location(BaseModel):
+    """Vom Nutzer freigegebener Standort (WGS 84). Wird weder gespeichert noch geloggt."""
+
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    accuracy: float | None = Field(default=None, ge=0, description="Genauigkeit in Metern")
+
+
+class NearbyStop(Stop):
+    """Haltestelle mit Luftlinie zum Standort; die Gehstrecke kann länger sein."""
+
+    distance_m: int
+
+
 class Leg(BaseModel):
     origin: Stop
     destination: Stop

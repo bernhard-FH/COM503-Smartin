@@ -1,5 +1,5 @@
 import type {
-  ChatMessage, ChatResponse, Departure, HealthResponse, Journey, Stop,
+  ChatMessage, ChatResponse, Departure, HealthResponse, Journey, Stop, UserLocation,
 } from '../types/api';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '');
@@ -67,11 +67,13 @@ export async function getOebbDepartures(stop: string, signal: AbortSignal): Prom
 }
 
 /** Der Verlauf wird bei jeder Anfrage mitgeschickt; die letzte Nachricht ist vom Nutzer. */
-export async function postChat(messages: ChatMessage[], signal: AbortSignal): Promise<ChatResponse> {
+export async function postChat(
+  messages: ChatMessage[], location: UserLocation | null, signal: AbortSignal,
+): Promise<ChatResponse> {
   const response = await fetch(`${baseUrl}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify(location ? { messages, location } : { messages }),
     signal,
   });
   if (!response.ok) throw await failure(response);

@@ -34,6 +34,8 @@ button:disabled { opacity: 0.55; cursor: default; }
 }
 .voice-button.is-listening { background: #9b1c1c; }
 .voice-status { color: #166453; }
+.location-button { background: #e7efec; color: #166453; }
+.location-button.is-active { background: #166453; color: white; }
 button.link { padding: 0; background: none; color: #166453; text-decoration: underline; }
 .choices { list-style: none; padding: 0; display: grid; gap: 8px; }
 .choices button { width: 100%; text-align: left; background: #e7efec; color: #172f2b; }
