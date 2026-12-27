@@ -1,5 +1,6 @@
 import type {
-  ChatMessage, ChatResponse, Departure, HealthResponse, Journey, Stop, UserLocation,
+  ChatMessage, ChatResponse, Departure, HealthResponse, Journey, NearbyStop, Stop,
+  UserLocation,
 } from '../types/api';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? '/api/v1').replace(/\/$/, '');
@@ -35,6 +36,22 @@ export async function searchStops(query: string, signal: AbortSignal): Promise<S
   const payload = await getJson(`/stops?query=${encodeURIComponent(query)}`, signal);
   if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
   return payload as Stop[];
+}
+
+/** Nächstgelegene Haltestellen der Wiener Linien; leer, wenn keine im Umkreis liegt. */
+export async function getNearbyStops(
+  location: UserLocation, signal: AbortSignal,
+): Promise<NearbyStop[]> {
+  const response = await fetch(`${baseUrl}/stops/nearby`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(location),
+    signal,
+  });
+  if (!response.ok) throw await failure(response);
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) throw new Error('Unerwartete Backend-Antwort');
+  return payload as NearbyStop[];
 }
 
 export async function getDepartures(diva: string, signal: AbortSignal): Promise<Departure[]> {
@@ -88,4 +105,18 @@ export async function postChat(
     journeys: Array.isArray(journeys) ? journeys : [],
     departures: Array.isArray(departures) ? departures : [],
   };
+}
+
+/** Transkription mit Voxtral über das Backend; leerer Text heißt: keine Sprache erkannt. */
+export async function transcribe(wav: Blob, signal: AbortSignal): Promise<string> {
+  const response = await fetch(`${baseUrl}/transcriptions`, {
+    method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: wav, signal,
+  });
+  if (!response.ok) throw await failure(response);
+  const payload: unknown = await response.json();
+  if (!payload || typeof payload !== 'object' || !('text' in payload) ||
+      typeof payload.text !== 'string') {
+    throw new Error('Unerwartete Backend-Antwort');
+  }
+  return payload.text;
 }

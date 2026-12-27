@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import pytest
+
 from app.config import Settings
 from app.services.stop_search import StopSearchService, normalize
 
@@ -47,3 +51,62 @@ def test_short_or_unknown_query_returns_nothing(tmp_path):
 
 def test_bundled_csv_default_path_exists():
     assert Settings().wienerlinien_stops_csv.is_file()
+
+
+# Abgleich ähnlicher Namen an der echten Haltestellenliste im Repository.
+REAL_LIST = Path(__file__).resolve().parent.parent / "data" / "wienerlinien-ogd-haltestellen.csv"
+
+
+@pytest.fixture(scope="module")
+def real_stops():
+    return StopSearchService(REAL_LIST)
+
+
+@pytest.mark.parametrize(
+    ("heard", "expected"),
+    [
+        ("Otto Kring", "Ottakring"),
+        ("Stefansplatz", "Stephansplatz"),
+        ("Florids Dorf", "Floridsdorf"),
+        ("Schottentur", "Schottentor"),
+        ("Westbanhof", "Westbahnhof"),
+        ("Simering", "Simmering"),
+        ("Rossauer Lende", "Roßauer Lände"),
+    ],
+)
+def test_misheard_name_finds_single_stop(real_stops, heard, expected):
+    assert real_stops.match(heard) == []
+    assert [stop.name for stop in real_stops.search(heard)] == [expected]
+
+
+def test_better_part_of_name_wins_over_weaker_whole_name(real_stops):
+    names = [stop.name for stop in real_stops.search("Landstrase")]
+    assert names and all("Landstraße" in name for name in names)  # nicht "Arndtstraße"
+
+
+def test_similar_part_of_name_returns_several_stops_to_choose(real_stops):
+    names = [stop.name for stop in real_stops.search("atzgersdorrf")]
+    assert len(names) > 1
+    assert all("Atzgersdorf" in name for name in names)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Graz Hauptbahnhof",
+        "Graz Hauptbanhof",
+        "Linz Hbf",
+        "Salzburg",
+        "Mödling",
+        "Baden",
+        "Krems",
+        "Zuhause",
+        "Graz",
+    ],
+)
+def test_other_places_are_not_mapped_to_vienna(real_stops, query):
+    assert real_stops.similar(query) == []
+
+
+def test_direct_match_wins_over_similar_names(real_stops):
+    assert real_stops.search("Karlsplatz") == real_stops.match("Karlsplatz") != []

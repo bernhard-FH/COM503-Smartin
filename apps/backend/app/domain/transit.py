@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import AwareDatetime, BaseModel, Field
 
 
@@ -25,6 +27,7 @@ class Leg(BaseModel):
     origin: Stop
     destination: Stop
     line: str | None = None
+    towards: str | None = Field(default=None, description="Fahrtrichtung laut Datenquelle")
     planned_departure: AwareDatetime
     predicted_departure: AwareDatetime | None = None
     planned_arrival: AwareDatetime
@@ -35,10 +38,23 @@ class Leg(BaseModel):
     cancelled: bool = False
 
 
+class Transfer(BaseModel):
+    """Abschätzung eines Umstiegs zwischen zwei Fahrten; keine Garantie."""
+
+    to_leg: int = Field(description="Index der Fahrt in `legs`, in die umgestiegen wird")
+    available_minutes: int = Field(description="Ankunft bis Abfahrt; negativ: bereits abgefahren")
+    walking_minutes: int
+    rating: Literal["ok", "tight", "missed", "cancelled"] = Field(
+        description="ok: ab 3 min Reserve nach dem Fußweg, tight: weniger, missed: zu wenig Zeit"
+    )
+    realtime: bool = Field(description="Prognose für Ankunft und Abfahrt vorhanden")
+
+
 class Journey(BaseModel):
     source: str
     fetched_at: AwareDatetime
     legs: list[Leg] = Field(min_length=1)
+    transfers: list[Transfer] = []
 
 
 class Departure(BaseModel):

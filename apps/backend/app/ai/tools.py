@@ -6,12 +6,13 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.domain.transit import Departure, Journey, Location, NearbyStop, Stop
+from app.domain.transit import Departure, Journey, Leg, Location, NearbyStop, Stop, Transfer
 from app.services.departures import DepartureService
 from app.services.hafas_departures import HafasDepartureService
 from app.services.hafas_stops import HafasStopService
 from app.services.journeys import JourneyService
-from app.services.stop_search import StopSearchService
+from app.services.stop_search import NEARBY_RADIUS_M, StopSearchService, normalize
+from app.services.transfers import leg_minutes
 from app.services.vienna import VIENNA
 
 MAX_DEPARTURES = 10
@@ -19,8 +20,6 @@ MAX_DEPARTURES = 10
 OEBB_FILTER_MINUTES = 120
 OEBB_FILTER_RESULTS = 20
 
-# Standortsuche: Luftlinie, danach ist eine Haltestelle nicht mehr sinnvoll "in der Nähe".
-NEARBY_RADIUS_M = 1500
 MAX_NEARBY_STOPS = 5
 # Mit Linienfilter werden so viele nächstgelegene Haltestellen der Reihe nach geprüft.
 MAX_LINE_CANDIDATES = 8
@@ -110,7 +109,9 @@ TOOL_DEFINITIONS: list[dict] = [
             "name": "search_journeys",
             "description": (
                 "Verbindungen zwischen zwei Haltestellen über ÖBB-HAFAS. origin_id und "
-                "destination_id sind HAFAS-IDs aus search_stops mit source=oebb."
+                "destination_id sind HAFAS-IDs aus search_stops mit source=oebb. transfer_count "
+                "ist die Anzahl der Umstiege, steps beschreibt alle Abschnitte in Reihenfolge samt "
+                "Einschätzung, ob sich die Umstiege ausgehen."
             ),
             "parameters": {
                 "type": "object",
@@ -207,6 +208,69 @@ def _dump(items: list[BaseModel]) -> list[dict]:
     return [_to_vienna(item.model_dump()) for item in items]
 
 
+def _clock(planned: datetime, predicted: datetime | None) -> str:
+    """Uhrzeit in Wien; bei Abweichung auf die Minute zusätzlich die geplante Zeit."""
+    plan = f"{planned.astimezone(VIENNA):%H:%M}"
+    actual = f"{(predicted or planned).astimezone(VIENNA):%H:%M}"
+    return actual if actual == plan else f"{actual} (geplant {plan})"
+
+
+def describe_leg(leg: Leg) -> str:
+    """Ein Abschnitt als fertiger Text, damit das Modell nichts selbst zusammensetzen muss."""
+    start = _clock(leg.planned_departure, leg.predicted_departure)
+    end = _clock(leg.planned_arrival, leg.predicted_arrival)
+    if leg.walking:
+        return (
+            f"Fußweg {leg_minutes(leg)} min: {start} ab {leg.origin.name}, "
+            f"{end} an {leg.destination.name}"
+        )
+    name = leg.line or "Linie unbekannt"
+    if leg.towards:
+        name += f" Richtung {leg.towards}"
+    if leg.departure_platform:
+        start += f" von Steig {leg.departure_platform}"
+    text = f"{name}: {start} ab {leg.origin.name}, {end} an {leg.destination.name}"
+    if leg.cancelled:
+        return f"{text} – FÄLLT AUS"
+    if leg.predicted_departure is None:
+        return f"{text} (keine Echtzeitdaten)"
+    return text
+
+
+def describe_transfer(transfer: Transfer) -> str:
+    """Fertige Einschätzung eines Umstiegs; das Modell soll nicht selbst rechnen."""
+    if transfer.rating == "cancelled":
+        return "Umstieg: nicht möglich, eine der beiden Fahrten fällt aus"
+    verdict = {
+        "ok": "geht sich voraussichtlich aus",
+        "tight": "knapp",
+        "missed": "geht sich voraussichtlich NICHT aus",
+    }[transfer.rating]
+    if transfer.available_minutes < 0:
+        time = "Anschluss fährt vor der Ankunft ab"
+    else:
+        time = f"{transfer.available_minutes} min Zeit"
+        if transfer.walking_minutes:
+            time += f", Fußweg {transfer.walking_minutes} min"
+    basis = "" if transfer.realtime else ", ohne vollständige Echtzeitdaten"
+    return f"Umstieg: {verdict} ({time}{basis})"
+
+
+def _dump_journey(journey: Journey) -> dict:
+    rides = sum(not leg.walking for leg in journey.legs)
+    transfers = {transfer.to_leg: transfer for transfer in journey.transfers}
+    steps: list[str] = []
+    for index, leg in enumerate(journey.legs):
+        if index in transfers:
+            steps.append(describe_transfer(transfers[index]))
+        steps.append(describe_leg(leg))
+    return {
+        "transfer_count": max(rides - 1, 0),
+        "steps": steps,
+        **_dump([journey])[0],
+    }
+
+
 class TransitTools:
     """Führt die erlaubten Werkzeuge über dieselben Services aus wie die HTTP-Routen.
 
@@ -262,11 +326,41 @@ class TransitTools:
             return _error("Die Datenquelle ist momentan nicht erreichbar")
 
     async def _search_stops(self, args: SearchStopsArgs) -> ToolResult:
+        note = ""
         if args.source == "wienerlinien":
-            stops = self._wl_stops.search(args.query)
+            stops = self._wl_stops.match(args.query)
+            if not stops:
+                stops = self._wl_stops.similar(args.query)
+                if len(stops) == 1:
+                    note = (
+                        "Kein genauer Treffer, vermutlich ein Hör- oder Tippfehler. Verwende diese "
+                        "Haltestelle und nenne ihren Namen in der Antwort."
+                    )
+                elif stops:
+                    note = "Kein genauer Treffer, nur ähnliche Namen. Frage nach, was gemeint ist."
         else:
             stops = await self._oebb_stops.search(args.query)
-        return ToolResult(_json({"stops": _dump(stops)}), stops=stops)
+            note = self._oebb_spelling_note(args.query, stops)
+        data: dict = {"stops": _dump(stops)}
+        if note:
+            data["note"] = note
+        return ToolResult(_json(data), stops=stops)
+
+    def _oebb_spelling_note(self, query: str, found: list[Stop]) -> str:
+        """Schreibvorschlag aus der Wiener Liste, wenn ÖBB den Namen so nicht kennt.
+
+        Nur ein Suchbegriff für eine neue ÖBB-Suche; IDs der Quellen werden nicht vermischt.
+        """
+        wanted = normalize(query)
+        if any(wanted in normalize(stop.name) for stop in found) or self._wl_stops.match(query):
+            return ""
+        names = list(dict.fromkeys(stop.name for stop in self._wl_stops.similar(query, limit=3)))
+        if not names:
+            return ""
+        return (
+            f"Der Name kommt so nicht vor. Ähnlich in Wien: {', '.join(names)}. Passen die Treffer "
+            "nicht, suche damit erneut mit source=oebb oder frage nach."
+        )
 
     async def _find_nearby_stops(
         self, args: FindNearbyStopsArgs, location: Location
@@ -344,4 +438,5 @@ class TransitTools:
         if args.origin_id == args.destination_id:
             return _error("Start und Ziel müssen verschieden sein")
         journeys = await self._journeys.search(args.origin_id, args.destination_id, args.departure)
-        return ToolResult(_json({"journeys": _dump(journeys)}), journeys=journeys)
+        data = {"journeys": [_dump_journey(journey) for journey in journeys]}
+        return ToolResult(_json(data), journeys=journeys)

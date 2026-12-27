@@ -3,6 +3,7 @@ from functools import lru_cache
 from app.ai.client import MistralClient
 from app.ai.orchestrator import ChatOrchestrator
 from app.ai.tools import TransitTools
+from app.ai.transcription import TranscriptionClient
 from app.config import get_settings
 from app.providers.hafas import HafasProvider
 from app.providers.wienerlinien import WienerLinienProvider
@@ -51,3 +52,13 @@ def get_chat_orchestrator() -> ChatOrchestrator:
         get_journey_service(),
     )
     return ChatOrchestrator(client, tools)
+
+
+@lru_cache
+def get_transcription_client() -> TranscriptionClient:
+    settings = get_settings()
+    key = (
+        settings.mistral_transcription_api_key.get_secret_value()
+        or settings.mistral_api_key.get_secret_value()
+    )
+    return TranscriptionClient(key, settings.mistral_transcription_model)

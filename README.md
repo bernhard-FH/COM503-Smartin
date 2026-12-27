@@ -10,7 +10,8 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 
 ## Aktueller Stand
 
-- React/TypeScript-Frontend mit Backend-Erreichbarkeitsanzeige.
+- React/TypeScript-Frontend mit Chat; unter „Weitere Einstellungen“ (aufklappbar) stehen
+  Backend-Status, direkte Abfahrts- und Verbindungsabfragen und die API-Dokumentation.
 - FastAPI mit Health-Endpunkt, OpenAPI und konfigurierbarem CORS.
 - Wiener Linien: Haltestellensuche (`GET /api/v1/stops`) und Echtzeit-Abfahrten
   (`GET /api/v1/departures`) mit Abfahrts-Board im Frontend.
@@ -25,9 +26,11 @@ Für die Arbeit mit KI-Coding-Assistenten gelten die [Projekthinweise in AGENTS.
 
 - Chat-Endpunkt `POST /api/v1/chat` mit Mistral Function Calling und Chatfenster im
   Frontend (Antworttext plus Verbindungs- und Abfahrtskarten aus den Providerdaten).
-- Spracheingabe im Chat über die Web Speech API des Browsers; abhängig von Browser und
+- Spracheingabe im Chat, unter „Weitere Einstellungen“ wählbar: Browser (Standard) oder Voxtral
+  von Mistral (`POST /api/v1/transcriptions`, kann Kosten verursachen). Browser: abhängig von
   Mikrofonberechtigung. Der erkannte Text kann vor dem Senden bearbeitet werden. Der Browser
   kann Audio an seinen Spracherkennungsdienst übertragen; das Smartin-Backend erhält den Text.
+  Voxtral: Die Aufnahme geht über das Backend an Mistral und wird von Smartin nicht gespeichert.
 - Standort (GPS) im Chat, nur nach Freigabe im Browser: Smartin findet die nächste passende
   Haltestelle, z. B. für „Wann fährt die nächste U6 in meiner Nähe?“. Die KI erhält Haltestellen
   und Entfernungen, nicht die Koordinaten. Benötigt HTTPS oder `localhost`.
@@ -51,8 +54,8 @@ docker compose up --build
 - Über den Frontend-Proxy: http://localhost:5173/api/v1/health
 
 Der erste Build lädt Images und Abhängigkeiten herunter. Der HAFAS-Adapter ist
-nur im Compose-Netz erreichbar. Die Startseite zeigt den Entwicklungsstand und
-prüft das Backend; sie liefert noch keine Fahrplanauskunft.
+nur im Compose-Netz erreichbar. Die Startseite zeigt den Chat; ob das
+Backend erreichbar ist, steht unter „Weitere Einstellungen“ (grüner oder roter Punkt).
 
 Mit Datenbank:
 

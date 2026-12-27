@@ -17,7 +17,7 @@ Das Frontend zeigt später strukturierte Verbindungskarten neben dem KI-Antwortt
 Haltestellen werden mit Provider-IDs geführt. Zeiten müssen Zeitzonen enthalten;
 fehlende Prognosen bleiben null. Referenzzeitzone für Wiener Anfragen: Europe/Vienna.
 
-Standort: Das Frontend sendet ihn nach Freigabe mit der Chat-Anfrage. Das Backend sucht damit die
+Standort: Das Frontend sendet ihn nach Freigabe mit der Chat-Anfrage und für die Ortsanzeige. Das Backend sucht damit die
 nächste passende Haltestelle; Mistral erhält nur Haltestellen und Entfernungen. Koordinaten werden
 nicht gespeichert und gehen nur bei ÖBB-Fragen gerundet an ÖBB HAFAS.
 

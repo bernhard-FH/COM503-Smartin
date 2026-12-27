@@ -2,12 +2,21 @@ import csv
 import math
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from app.domain.transit import Location, NearbyStop, Stop
 
 SOURCE = "wienerlinien"
 EARTH_RADIUS_M = 6_371_000
+# Luftlinie, danach ist eine Haltestelle nicht mehr sinnvoll "in der Nähe".
+NEARBY_RADIUS_M = 1500
+# Abgleich ähnlicher Namen, erprobt mit typischen Hör- und Tippfehlern an der echten Liste.
+MIN_SIMILARITY = 0.82  # darunter z. B. Mödling/Meidling (0,8)
+SIMILARITY_GAP = 0.05
+MIN_SIMILAR_LENGTH = 5
+# Größere Unterschiede sind meist andere Orte ("Graz Hauptbahnhof" ist nicht "Hauptbahnhof").
+MAX_LENGTH_DIFFERENCE = 2
 
 
 def normalize(text: str) -> str:
@@ -26,6 +35,17 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
         + math.cos(phi1) * math.cos(phi2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
     )
     return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
+
+
+def _similarity(matcher: SequenceMatcher, name: str) -> float:
+    """Ähnlichkeit zur gesuchten Zeichenfolge (`seq2`), 0 unterhalb der Mindestwerte."""
+    if abs(len(name) - len(matcher.b)) > MAX_LENGTH_DIFFERENCE:
+        return 0.0
+    matcher.set_seq1(name)
+    if matcher.quick_ratio() < MIN_SIMILARITY:
+        return 0.0
+    ratio = matcher.ratio()
+    return ratio if ratio >= MIN_SIMILARITY else 0.0
 
 
 class StopSearchService:
@@ -81,10 +101,47 @@ class StopSearchService:
         return found[:limit]
 
     def search(self, query: str, limit: int = 5) -> list[Stop]:
-        """Treffer nach Güte: exakt, Präfix, Wortanfänge, enthalten.
+        """Direkte Treffer, sonst ähnlich geschriebene Namen.
 
         Mehrere Treffer bedeuten: beim Nutzer nachfragen.
         """
+        return self.match(query, limit) or self.similar(query, limit)
+
+    def similar(self, query: str, limit: int = 5) -> list[Stop]:
+        """Ähnlich geschriebene Namen, z. B. nach Hör- oder Tippfehlern ("Otto Kring").
+
+        Leerzeichen zählen nicht. Passt ein ganzer Name mindestens so gut wie jeder Namensteil,
+        entfallen Treffer, bei denen nur ein Teil passt ("Ottakring" vor "Klinik Ottakring").
+        """
+        wanted = "".join(normalize(query).split())
+        if len(wanted) < MIN_SIMILAR_LENGTH:
+            return []
+        matcher = SequenceMatcher(b=wanted, autojunk=False)
+        whole: list[tuple[float, Stop]] = []
+        partial: list[tuple[float, Stop]] = []
+        for norm, stop in self._load():
+            score = _similarity(matcher, norm.replace(" ", ""))
+            if score:
+                whole.append((score, stop))
+            words = norm.split()
+            score = max(
+                (
+                    _similarity(matcher, "".join(words[start:end]))
+                    for start in range(len(words))
+                    for end in range(start + 1, len(words) + 1)
+                ),
+                default=0.0,
+            )
+            if score:
+                partial.append((score, stop))
+        best_whole = max((score for score, _ in whole), default=0.0)
+        best_partial = max((score for score, _ in partial), default=0.0)
+        found = whole if best_whole >= best_partial else partial
+        found.sort(key=lambda item: (-item[0], item[1].name))
+        return [stop for score, stop in found if score >= found[0][0] - SIMILARITY_GAP][:limit]
+
+    def match(self, query: str, limit: int = 5) -> list[Stop]:
+        """Direkte Treffer nach Güte: exakt, Präfix, Wortanfänge, enthalten."""
         q = normalize(query)
         if len(q) < 2:
             return []

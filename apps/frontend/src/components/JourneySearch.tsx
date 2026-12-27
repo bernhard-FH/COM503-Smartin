@@ -1,47 +1,9 @@
 import { useRef, useState } from 'react';
 import { getOebbJourneys } from '../api/client';
-import { date, isDelayed, message, stamp, time } from '../format';
-import type { Journey, Leg, Stop } from '../types/api';
+import { message, stamp } from '../format';
+import type { Journey, Stop } from '../types/api';
+import { JourneyCard } from './JourneyCard';
 import { StopPicker } from './StopPicker';
-
-function Times({ planned, predicted }: { planned: string; predicted: string | null }) {
-  return <>
-    <strong>{time(predicted ?? planned)}</strong>
-    {isDelayed(planned, predicted) && <small> (geplant {time(planned)})</small>}
-    {predicted === null && <small> keine Echtzeit</small>}
-  </>;
-}
-
-function LegRow({ leg }: { leg: Leg }) {
-  return <li className={leg.cancelled ? 'cancelled' : undefined}>
-    <span className={leg.walking ? 'line walk' : 'line'}>{leg.walking ? 'Fußweg' : leg.line}</span>
-    <span className="towards">
-      <Times planned={leg.planned_departure} predicted={leg.predicted_departure} />{' '}
-      {leg.origin.name}{leg.departure_platform ? ` · Steig ${leg.departure_platform}` : ''}
-      <br />
-      <Times planned={leg.planned_arrival} predicted={leg.predicted_arrival} />{' '}
-      {leg.destination.name}{leg.arrival_platform ? ` · Steig ${leg.arrival_platform}` : ''}
-      {leg.cancelled && <><br /><strong>Fahrt entfällt</strong></>}
-    </span>
-  </li>;
-}
-
-export function JourneyCard({ journey }: { journey: Journey }) {
-  const first = journey.legs[0];
-  const last = journey.legs[journey.legs.length - 1];
-  const minutes = Math.round(
-    (new Date(last.planned_arrival).getTime() - new Date(first.planned_departure).getTime()) / 60000);
-  const transfers = Math.max(journey.legs.filter((l) => !l.walking).length - 1, 0);
-  return <li className="journey">
-    <p className="summary">
-      <strong>{date(first.planned_departure)}, {time(first.predicted_departure ?? first.planned_departure)}
-        {' → '}{time(last.predicted_arrival ?? last.planned_arrival)}</strong>
-      <small> · {minutes} min geplant · {transfers === 0 ? 'direkt' : `${transfers} Umstieg${transfers > 1 ? 'e' : ''}`}</small>
-      {journey.legs.some((l) => l.cancelled) && <strong className="cancel-note"> · enthält ausfallende Fahrt</strong>}
-    </p>
-    <ul className="legs">{journey.legs.map((leg, i) => <LegRow key={i} leg={leg} />)}</ul>
-  </li>;
-}
 
 export function JourneySearch() {
   const [origin, setOrigin] = useState<Stop | null>(null);

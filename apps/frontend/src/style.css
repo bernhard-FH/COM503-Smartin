@@ -22,6 +22,8 @@ button:disabled { opacity: 0.55; cursor: default; }
   align-items: center;
   justify-content: center;
   padding: 10px;
+  background: #e7efec;
+  color: #166453;
 }
 .voice-button svg {
   width: 20px;
@@ -32,10 +34,14 @@ button:disabled { opacity: 0.55; cursor: default; }
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.voice-button.is-listening { background: #9b1c1c; }
+.voice-button .stop-icon { fill: currentColor; }
+.voice-button.is-listening, .voice-button.is-active { background: #166453; color: white; }
+.voice-button.is-listening { animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.35; } }
+/* Bei reduzierter Bewegung zeigt nur die Farbe die laufende Aufnahme an. */
+@media (prefers-reduced-motion: reduce) { .voice-button.is-listening { animation: none; } }
 .voice-status { color: #166453; }
-.location-button { background: #e7efec; color: #166453; }
-.location-button.is-active { background: #166453; color: white; }
+.location-place { margin: 12px 0 0; }
 button.link { padding: 0; background: none; color: #166453; text-decoration: underline; }
 .choices { list-style: none; padding: 0; display: grid; gap: 8px; }
 .choices button { width: 100%; text-align: left; background: #e7efec; color: #172f2b; }
@@ -53,11 +59,42 @@ button.link { padding: 0; background: none; color: #166453; text-decoration: und
 .journeys, .legs { list-style: none; padding: 0; margin: 0; }
 .journey { margin-top: 16px; padding: 12px 16px; border: 1px solid #e3e9e6; border-radius: 12px; }
 .journey .summary { margin: 0 0 8px; }
+.journey summary { cursor: pointer; line-height: 1.6; }
+.journey details[open] summary { margin-bottom: 8px; }
+.journey .times { font-size: 1.15rem; }
+.journey small { color: #5c6f6a; }
+.journey .route { display: block; }
+.legs .direction { margin: 0 0 4px; }
+.stop-row { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 8px; line-height: 1.6; }
+.journey .delay { color: #9b1c1c; }
+.legs li.transfer { background: #f3f5f2; border-radius: 8px; border-top: 0; padding: 8px 0; font-size: 0.9rem; }
+.legs li.transfer > span:first-child { padding-left: 8px; color: #5c6f6a; }
+.legs li.transfer + li { border-top: 0; }
 .legs li { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid #e3e9e6; }
-.line.walk { background: #e7efec; color: #172f2b; font-weight: 600; font-size: 0.85rem; }
+/* Schmal: Linie bzw. „Umstieg“ über den Inhalt statt daneben, damit Namen genug Platz haben. */
+@media (max-width: 600px) {
+  .legs li { display: block; overflow-wrap: anywhere; }
+  .legs .line { display: inline-block; margin-bottom: 6px; }
+  .legs li.transfer { padding: 8px; }
+  .legs li.transfer > span:first-child { display: block; padding-left: 0; }
+}
+.transfer.ok strong { color: #166453; }
+.transfer.tight strong { color: #8a5300; }
+.transfer.missed strong, .transfer.cancelled strong { color: #9b1c1c; }
 input[type="datetime-local"] { flex: 0 1 260px; }
-.cancel-note { color: #9b1c1c; font-size: 0.9rem; }
+.journey .cancel-note { color: #9b1c1c; }
 footer.source { margin-top: 24px; }
+
+.settings { margin-top: 40px; background: white; border-radius: 16px; }
+.settings > summary { padding: 24px; font-size: 1.3rem; font-weight: 700; cursor: pointer; }
+.settings > section { margin: 0 24px; padding: 16px 0 24px; border-top: 1px solid #e3e9e6; border-radius: 0; }
+.option { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 12px; cursor: pointer; }
+.option input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; accent-color: #166453; }
+.option small { display: block; margin-top: 2px; font-weight: 400; color: #5c6f6a; }
+.backend-status { display: flex; align-items: center; gap: 10px; margin: 0; }
+.status-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: #b9c7c2; }
+.status-dot.online { background: #1f9d55; }
+.status-dot.offline { background: #d32f2f; }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .chat-log { list-style: none; margin: 0 0 12px; padding: 4px; display: flex; flex-direction: column; gap: 10px; max-height: 60vh; min-height: 160px; overflow-y: auto; }

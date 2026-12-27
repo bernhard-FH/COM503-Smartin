@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { postChat } from '../api/client';
-import { isDelayed, message, stamp, time } from '../format';
+import { getNearbyStops, postChat, transcribe } from '../api/client';
+import { isDelayed, lineName, message, SHOWN_DEPARTURES, stamp, time } from '../format';
 import { getLocation, locationAvailable } from '../location';
+import { recordingAvailable, startRecording, type Recording } from '../recorder';
 import type { Departure, Journey, UserLocation } from '../types/api';
+import type { VoiceEngine } from '../voice';
 import { ChatText } from './ChatText';
-import { JourneyCard } from './JourneySearch';
+import { JourneyCard } from './JourneyCard';
 
 const MAX_LENGTH = 2000; // wie im Backend
 const MAX_HISTORY = 20; // wie im Backend
-const SHOWN_DEPARTURES = 5;
+const MAX_RECORDING_MS = 60_000;
 const EXAMPLES = [
   'Wann fährt die nächste U6 ab Floridsdorf?',
   'Wie komme ich morgen um 8 Uhr von Wien Hbf nach Graz Hbf?',
@@ -35,6 +37,13 @@ interface SpeechRecognitionLike {
   start(): void;
   stop(): void;
   abort(): void;
+}
+
+/** Eine Aufnahme für Voxtral, vom Start bis zum erkannten Text. */
+interface VoxtralSession {
+  controller: AbortController;
+  recording: Recording | null;
+  timer?: number;
 }
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
@@ -144,6 +153,13 @@ function voiceErrorMessage(code: string): string {
   }
 }
 
+function recordingErrorMessage(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : '';
+  if (name === 'NotAllowedError') return voiceErrorMessage('not-allowed');
+  if (name === 'NotFoundError') return voiceErrorMessage('audio-capture');
+  return 'Die Aufnahme konnte nicht gestartet werden. Du kannst deine Frage eintippen.';
+}
+
 function sourceLine(items: { source: string; fetched_at: string }[]): string | null {
   if (items.length === 0) return null;
   const names = [...new Set(items.map((i) => SOURCES[i.source] ?? i.source))].join(', ');
@@ -155,7 +171,7 @@ function DepartureRows({ departures }: { departures: Departure[] }) {
   return <ul className="departures">
     {departures.slice(0, SHOWN_DEPARTURES).map((d, i) =>
       <li key={`${d.planned}-${d.line}-${i}`} className={d.cancelled ? 'cancelled' : undefined}>
-        <span className="line">{d.line}</span>
+        <span className="line">{lineName(d.line)}</span>
         <span className="towards">
           {d.towards}{d.platform ? ` · Steig ${d.platform}` : ''}
           <small> ({d.stop.name})</small>
@@ -184,38 +200,38 @@ function Bubble({ entry }: { entry: Entry }) {
   return <li className="chat-msg assistant">
     <ChatText text={entry.content} />
     {entry.journeys.length > 0 &&
-      <ul className="journeys">{entry.journeys.map((j, i) => <JourneyCard key={i} journey={j} />)}</ul>}
+      <ul className="journeys">{entry.journeys.map((j, i) =>
+        <JourneyCard key={i} journey={j} collapsed={i > 0} />)}</ul>}
     {entry.departures.length > 0 && <DepartureRows departures={entry.departures} />}
     {source && <p className="source">{source}</p>}
   </li>;
 }
 
-export function Chat() {
+export function Chat({ voiceEngine }: { voiceEngine: VoiceEngine }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const [locationOn, setLocationOn] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationInfo, setLocationInfo] = useState('');
+  const [place, setPlace] = useState('');
   const [locationError, setLocationError] = useState('');
   const controller = useRef<AbortController | null>(null);
+  const placeRequest = useRef<AbortController | null>(null);
   const voiceRecognition = useRef<SpeechRecognitionLike | null>(null);
+  const voxtral = useRef<VoxtralSession | null>(null);
   const nextId = useRef(0);
   const log = useRef<HTMLOListElement>(null);
 
   useEffect(() => () => {
     controller.current?.abort();
-    const activeRecognition = voiceRecognition.current;
-    voiceRecognition.current = null;
-    if (activeRecognition) {
-      activeRecognition.onresult = null;
-      activeRecognition.onerror = null;
-      activeRecognition.onend = null;
-      activeRecognition.abort();
-    }
+    placeRequest.current?.abort();
   }, []);
+  // Beim Wechsel der Spracherkennung und beim Verlassen eine laufende Aufnahme verwerfen.
+  useEffect(() => cancelVoiceInput, [voiceEngine]);
   useEffect(() => {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: 'smooth' });
   }, [entries, busy]);
@@ -229,7 +245,69 @@ export function Chat() {
       activeRecognition.onend = null;
       activeRecognition.abort();
     }
+    const session = voxtral.current;
+    voxtral.current = null;
+    if (session) {
+      session.controller.abort();
+      window.clearTimeout(session.timer);
+      session.recording?.cancel();
+    }
     setListening(false);
+    setTranscribing(false);
+  }
+
+  function appendTranscript(transcript: string) {
+    const normalized = normalizeGermanNumberWords(transcript);
+    setText((current) => `${current.trim()} ${normalized}`.trim().slice(0, MAX_LENGTH));
+    setVoiceError('');
+  }
+
+  async function startVoxtral() {
+    if (voxtral.current) return; // Mikrofonfreigabe läuft noch
+    const session: VoxtralSession = { controller: new AbortController(), recording: null };
+    voxtral.current = session;
+    setVoiceError('');
+    try {
+      const recording = await startRecording();
+      if (session.controller.signal.aborted) { recording.cancel(); return; }
+      session.recording = recording;
+      session.timer = window.setTimeout(() => void finishVoxtral(session), MAX_RECORDING_MS);
+      setListening(true);
+    } catch (e) {
+      if (session.controller.signal.aborted) return;
+      voxtral.current = null;
+      setVoiceError(recordingErrorMessage(e));
+    }
+  }
+
+  async function finishVoxtral(session: VoxtralSession) {
+    const { recording, controller: { signal } } = session;
+    if (!recording) return;
+    session.recording = null;
+    window.clearTimeout(session.timer);
+    setListening(false);
+    setTranscribing(true);
+    try {
+      const transcript = await transcribe(await recording.stop(), signal);
+      if (signal.aborted) return;
+      if (transcript) appendTranscript(transcript);
+      else setVoiceError(voiceErrorMessage('no-speech'));
+    } catch (e) {
+      if (!signal.aborted) setVoiceError(`${message(e)}. Du kannst deine Frage eintippen.`);
+    } finally {
+      if (voxtral.current === session) { voxtral.current = null; setTranscribing(false); }
+    }
+  }
+
+  function toggleVoice() {
+    if (voiceEngine === 'voxtral') {
+      if (listening && voxtral.current) void finishVoxtral(voxtral.current);
+      else void startVoxtral();
+    } else if (listening) {
+      voiceRecognition.current?.stop();
+    } else {
+      startVoiceInput();
+    }
   }
 
   function startVoiceInput() {
@@ -245,11 +323,7 @@ export function Chat() {
     recognition.interimResults = false;
     recognition.onresult = (event) => {
       const transcript = event.results[event.resultIndex]?.[0]?.transcript.trim();
-      if (transcript) {
-        const normalizedTranscript = normalizeGermanNumberWords(transcript);
-        setText((current) => `${current.trim()} ${normalizedTranscript}`.trim().slice(0, MAX_LENGTH));
-        setVoiceError('');
-      }
+      if (transcript) appendTranscript(transcript);
     };
     recognition.onerror = (event) => {
       if (voiceRecognition.current === recognition) voiceRecognition.current = null;
@@ -276,12 +350,30 @@ export function Chat() {
     }
   }
 
+  /** Ortsangabe für die Anzeige; läuft im Hintergrund und hält keine Frage auf. */
+  async function describePlace(location: UserLocation) {
+    placeRequest.current?.abort();
+    const current = new AbortController();
+    placeRequest.current = current;
+    let text: string;
+    try {
+      const nearest = (await getNearbyStops(location, current.signal)).at(0);
+      text = nearest
+        ? `nahe ${nearest.name} (rund ${nearest.distance_m} m Luftlinie)`
+        : 'keine Haltestelle der Wiener Linien in deiner Nähe';
+    } catch {
+      text = 'Ortsangabe momentan nicht verfügbar';
+    }
+    if (!current.signal.aborted) setPlace(text);
+  }
+
   /** Fragt den Standort ab; bei Fehlern wird die Freigabe im Chat ausgeschaltet. */
   async function locate(): Promise<UserLocation | null> {
     try {
       const location = await getLocation();
       setLocationInfo(`auf etwa ${Math.max(1, Math.round(location.accuracy))} m genau`);
       setLocationError('');
+      void describePlace(location);
       return location;
     } catch (e) {
       setLocationOn(false);
@@ -293,6 +385,7 @@ export function Chat() {
   async function toggleLocation() {
     setLocationError('');
     if (locationOn) { setLocationOn(false); return; }
+    setPlace('');
     setLocating(true);
     if (await locate()) setLocationOn(true);
     setLocating(false);
@@ -337,7 +430,8 @@ export function Chat() {
     setVoiceError('');
   }
 
-  const speechRecognitionAvailable = Boolean(getSpeechRecognitionConstructor());
+  const voiceAvailable = voiceEngine === 'voxtral'
+    ? recordingAvailable() : Boolean(getSpeechRecognitionConstructor());
   const canLocate = locationAvailable();
 
   return <div className="chat">
@@ -357,22 +451,20 @@ export function Chat() {
       <input id="chat-input" value={text} maxLength={MAX_LENGTH} autoComplete="off"
              placeholder="Nachricht eingeben …" onChange={(e) => setText(e.target.value)} />
       <button type="button" className={`voice-button${listening ? ' is-listening' : ''}`}
-              disabled={busy || !speechRecognitionAvailable} aria-pressed={listening}
+              disabled={busy || transcribing || !voiceAvailable} aria-pressed={listening}
               aria-label={listening ? 'Spracherkennung beenden' : 'Frage einsprechen'}
               title={listening ? 'Aufnahme beenden' : 'Frage einsprechen'}
-              onClick={() => {
-                if (listening) {
-                  voiceRecognition.current?.stop();
-                } else {
-                  startVoiceInput();
-                }
-              }}>
+              onClick={toggleVoice}>
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-          <rect x="9" y="2" width="6" height="12" rx="3" />
-          <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
+          {listening
+            ? <rect className="stop-icon" x="5" y="5" width="14" height="14" rx="2" />
+            : <>
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8" />
+            </>}
         </svg>
       </button>
-      <button type="button" className={`voice-button location-button${locationOn ? ' is-active' : ''}`}
+      <button type="button" className={`voice-button${locationOn ? ' is-active' : ''}`}
               disabled={busy || locating || !canLocate} aria-pressed={locationOn}
               aria-label="Standort verwenden"
               title={locationOn ? 'Standort nicht mehr verwenden' : 'Standort verwenden'}
@@ -385,18 +477,29 @@ export function Chat() {
       <button type="submit" disabled={busy || !text.trim()}>Senden</button>
     </form>
     {locating && <p className="voice-status" role="status">Standort wird ermittelt …</p>}
-    {locationOn && <p className="source" role="status">
-      Standort aktiv ({locationInfo}). Er wird mit jeder Frage an Smartin und bei ÖBB-Fragen gerundet an
-      die ÖBB gesendet, aber nicht gespeichert. Die KI erhält nur Haltestellen in deiner Nähe.
-    </p>}
+    {locationOn && <>
+      <p className="location-place" role="status">
+        <strong>Dein Standort:</strong> {place || 'wird ermittelt …'}
+      </p>
+      <p className="source">
+        Standort aktiv ({locationInfo}). Er wird beim Einschalten und mit jeder Frage an Smartin und bei
+        ÖBB-Fragen gerundet an die ÖBB gesendet, aber nicht gespeichert. Die KI erhält nur Haltestellen
+        in deiner Nähe.
+      </p>
+    </>}
     {locationError && <p className="error" role="alert">{locationError}</p>}
     {!canLocate && <p className="source">
       Standort ist hier nicht verfügbar (nötig sind ein unterstützter Browser und HTTPS oder localhost).
     </p>}
-    {listening && <p className="voice-status" role="status">Ich höre zu … Sprich jetzt deine Frage.</p>}
+    {listening && <p className="voice-status" role="status">Ich höre zu … Sprich jetzt deine Frage.
+      {voiceEngine === 'voxtral' && ' Tippe danach auf Stopp.'}</p>}
+    {transcribing && <p className="voice-status" role="status">Aufnahme wird in Text umgewandelt …</p>}
     {voiceError && <p className="error" role="alert">{voiceError}</p>}
-    {!speechRecognitionAvailable &&
-      <p className="source">Spracheingabe wird von diesem Browser nicht unterstützt; du kannst deine Frage eintippen.</p>}
+    {!voiceAvailable && <p className="source">
+      {voiceEngine === 'voxtral'
+        ? 'Die Aufnahme ist hier nicht verfügbar (nötig sind ein unterstützter Browser und HTTPS oder localhost).'
+        : 'Dieser Browser hat keine eigene Spracherkennung. Unter „Weitere Einstellungen“ kannst du Voxtral wählen.'}
+    </p>}
     <p className="source">
       Antworten der KI können Fehler enthalten; Zeiten stammen aus den Quelldaten.
       {entries.length > 0 && <>{' '}

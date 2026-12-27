@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getOebbDepartures } from '../api/client';
-import { isDelayed, message, stamp, time } from '../format';
+import { isDelayed, lineName, message, SHOWN_DEPARTURES, stamp, time } from '../format';
 import type { Departure, Stop } from '../types/api';
 import { StopPicker } from './StopPicker';
-
-const SHOWN = 15;
 
 export function OebbDepartures() {
   const [stop, setStop] = useState<Stop | null>(null);
@@ -34,11 +32,11 @@ export function OebbDepartures() {
     {busy && !departures && <p role="status">Abfahrten werden geladen …</p>}
     {departures && departures.length === 0 && <p>Keine Abfahrten gemeldet.</p>}
     {departures && departures.length > 0 && <ul className="departures">
-      {departures.slice(0, SHOWN).map((d, i) => {
+      {departures.slice(0, SHOWN_DEPARTURES).map((d, i) => {
         const shown = d.predicted ?? d.planned;
         return <li key={`${d.planned}-${d.line}-${d.stop.provider_id}-${i}`}
                    className={d.cancelled ? 'cancelled' : undefined}>
-          <span className="line">{d.line}</span>
+          <span className="line">{lineName(d.line)}</span>
           <span className="towards">
             {d.towards}
             {d.platform ? ` · Steig ${d.platform}` : ''}

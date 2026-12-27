@@ -28,6 +28,7 @@ LEG_REALTIME = {
     "departurePlatform": "3",
     "plannedArrivalPlatform": "6B-D",
     "line": {"name": "REX 1 (Zug-Nr. 22339)"},
+    "direction": "Payerbach-Reichenau",
 }
 LEG_NO_REALTIME = {
     "origin": MEIDLING,
@@ -84,6 +85,7 @@ def test_parse_maps_legs_and_keeps_planned_and_predicted_separate():
     assert journey.fetched_at == FETCHED
     # Fußweg von einer Adresse ohne Haltestellen-ID entfällt.
     assert [leg.line for leg in journey.legs] == ["REX 1 (Zug-Nr. 22339)", "S1"]
+    assert [leg.towards for leg in journey.legs] == ["Payerbach-Reichenau", None]
     first = journey.legs[0]
     assert first.origin.provider_id == "8101590"
     assert first.planned_departure.isoformat() == "2026-12-20T13:55:00+01:00"
