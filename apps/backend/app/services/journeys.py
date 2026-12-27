@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from app.domain.transit import Journey, Leg, Stop
+from app.services.transfers import assess_transfers
 from app.services.vienna import as_aware
 
 SOURCE = "oebb-hafas"
@@ -57,7 +58,14 @@ def parse_journeys(payload: dict, fetched_at: datetime) -> list[Journey]:
                 break
             # Fußwege ohne Haltestellen (z. B. zu einer Adresse) entfallen.
         if legs:
-            journeys.append(Journey(source=SOURCE, fetched_at=fetched_at, legs=legs))
+            journeys.append(
+                Journey(
+                    source=SOURCE,
+                    fetched_at=fetched_at,
+                    legs=legs,
+                    transfers=assess_transfers(legs),
+                )
+            )
     return journeys
 
 
@@ -71,6 +79,7 @@ def _parse_leg(raw: dict) -> Leg | None:
         origin=origin,
         destination=destination,
         line=line.get("name"),
+        towards=raw.get("direction"),
         planned_departure=planned_dep,
         predicted_departure=_predicted(raw, "Departure", "departure"),
         planned_arrival=planned_arr,

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getDepartures, searchStops } from '../api/client';
+import { SHOWN_DEPARTURES } from '../format';
 import type { Departure, Stop } from '../types/api';
 
-const SHOWN = 15;
 const timeFormat = new Intl.DateTimeFormat('de-AT', {
   hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna',
 });
@@ -82,7 +82,7 @@ export function DepartureBoard() {
       {departures && departures.length === 0 &&
         <p>Keine Abfahrten gemeldet (die Quelle liefert aktuell keine Daten für diese Haltestelle).</p>}
       {departures && departures.length > 0 && <ul className="departures">
-        {departures.slice(0, SHOWN).map((d, i) => {
+        {departures.slice(0, SHOWN_DEPARTURES).map((d, i) => {
           const shown = d.predicted ?? d.planned;
           const delayed = d.predicted !== null && time(d.predicted) !== time(d.planned);
           return <li key={`${d.planned}-${d.line}-${d.towards}-${i}`}>

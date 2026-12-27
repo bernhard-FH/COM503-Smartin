@@ -9,6 +9,11 @@ export interface Stop {
   name: string;
 }
 
+/** Haltestelle mit Luftlinie zum Standort in Metern. */
+export interface NearbyStop extends Stop {
+  distance_m: number;
+}
+
 export interface Departure {
   source: string;
   fetched_at: string;
@@ -28,6 +33,8 @@ export interface Leg {
   destination: Stop;
   /** null bei Fußwegen */
   line: string | null;
+  /** Fahrtrichtung laut Datenquelle; null, wenn nicht geliefert */
+  towards: string | null;
   planned_departure: string;
   /** null: keine Echtzeitprognose (bedeutet nicht "pünktlich") */
   predicted_departure: string | null;
@@ -39,10 +46,20 @@ export interface Leg {
   cancelled: boolean;
 }
 
+/** Abschätzung eines Umstiegs; `to_leg` ist der Index der Anschlussfahrt in `legs`. */
+export interface Transfer {
+  to_leg: number;
+  available_minutes: number;
+  walking_minutes: number;
+  rating: 'ok' | 'tight' | 'missed' | 'cancelled';
+  realtime: boolean;
+}
+
 export interface Journey {
   source: string;
   fetched_at: string;
   legs: Leg[];
+  transfers: Transfer[];
 }
 
 export interface ChatMessage {

@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     )
     mistral_api_key: SecretStr = SecretStr("")
     mistral_model: str = ""
+    # Eigener Schlüssel für Voxtral; leer: `mistral_api_key` gilt auch dafür.
+    mistral_transcription_api_key: SecretStr = SecretStr("")
+    mistral_transcription_model: str = "voxtral-mini-transcribe-3"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 

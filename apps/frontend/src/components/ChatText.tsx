@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 
-/** `**fett**` als <strong>; alles andere bleibt Text (kein HTML aus der Modellantwort). */
+/** `**fett**` als <strong>, `*kursiv*` als <em>; alles andere bleibt Text (kein HTML aus der Modellantwort). */
 function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+  return text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**') && part.length > 4
       ? <strong key={i}>{part.slice(2, -2)}</strong>
-      : part);
+      : /^\*[^*]+\*$/.test(part) ? <em key={i}>{part.slice(1, -1)}</em> : part);
 }
 
 /**
@@ -23,7 +23,7 @@ export function ChatText({ text }: { text: string }) {
   };
   for (const raw of text.split('\n')) {
     const line = raw.trim();
-    const bullet = /^[-*•]\s+(.*)$/.exec(line);
+    const bullet = /^(?:[-*•]\s+)+(.*)$/.exec(line);
     if (bullet) { items.push(bullet[1]); continue; }
     flush();
     if (!line || /^[-–—_*]{3,}$/.test(line)) continue;

@@ -14,11 +14,18 @@ from app.ai.orchestrator import (
     ChatResult,
     build_system_prompt,
 )
-from app.ai.tools import TOOL_DEFINITIONS, ToolResult, TransitTools, line_matches
+from app.ai.tools import (
+    TOOL_DEFINITIONS,
+    ToolResult,
+    TransitTools,
+    describe_leg,
+    line_matches,
+)
 from app.api.deps import get_chat_orchestrator
 from app.domain.transit import Departure, Journey, Leg, Stop
 from app.main import create_app
 from app.services.stop_search import StopSearchService
+from app.services.transfers import assess_transfers
 
 # TESTDATEN, keine Live-Auskunft.
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -216,6 +223,67 @@ def test_search_journeys_returns_provider_data(tmp_path):
     assert departure == datetime(2026, 12, 21, 8, 0)  # naiv, Service interpretiert Europe/Vienna
     assert result.journeys == [JOURNEY]
     assert json.loads(result.content)["journeys"][0]["legs"][0]["line"] == "RJ 1"
+    assert json.loads(result.content)["journeys"][0]["transfer_count"] == 0
+
+
+def test_search_journeys_describes_every_transfer(tmp_path):
+    def stop(number, name):
+        return Stop(provider="oebb-hafas", provider_id=str(number), name=name)
+
+    karlsplatz, stephansplatz = stop(1, "Karlsplatz"), stop(2, "Stephansplatz")
+    stephansplatz_u3, ottakring = stop(3, "Stephansplatz (U3)"), stop(4, "Ottakring")
+    journey = Journey(
+        source="oebb-hafas",
+        fetched_at=NOW,
+        legs=[
+            Leg(
+                origin=karlsplatz,
+                destination=stephansplatz,
+                line="U1",
+                towards="Leopoldau",
+                planned_departure=NOW,
+                predicted_departure=NOW.replace(minute=1),
+                planned_arrival=NOW.replace(minute=2),
+                departure_platform="2",
+            ),
+            Leg(
+                origin=stephansplatz,
+                destination=stephansplatz_u3,
+                walking=True,
+                planned_departure=NOW.replace(minute=2),
+                planned_arrival=NOW.replace(minute=5),
+            ),
+            Leg(
+                origin=stephansplatz_u3,
+                destination=ottakring,
+                line="U3",
+                towards="Ottakring",
+                planned_departure=NOW.replace(minute=6),
+                planned_arrival=NOW.replace(minute=22),
+            ),
+        ],
+    )
+    journey.transfers = assess_transfers(journey.legs)
+    result = run(
+        make_tools(tmp_path, journeys=Recorder([journey])).execute(
+            "search_journeys", {"origin_id": "1", "destination_id": "4"}
+        )
+    )
+    data = json.loads(result.content)["journeys"][0]
+    assert data["transfer_count"] == 1  # der Fußweg zählt nicht als Fahrt
+    assert data["steps"] == [
+        "U1 Richtung Leopoldau: 13:01 (geplant 13:00) von Steig 2 ab Karlsplatz, "
+        "13:02 an Stephansplatz",
+        "Fußweg 3 min: 13:02 ab Stephansplatz, 13:05 an Stephansplatz (U3)",
+        "Umstieg: knapp (4 min Zeit, Fußweg 3 min, ohne vollständige Echtzeitdaten)",
+        "U3 Richtung Ottakring: 13:06 ab Stephansplatz (U3), 13:22 an Ottakring "
+        "(keine Echtzeitdaten)",
+    ]
+
+
+def test_describe_leg_marks_cancelled_ride_and_does_not_invent_direction():
+    leg = JOURNEY.legs[0].model_copy(update={"cancelled": True})
+    assert describe_leg(leg) == "RJ 1: 13:00 ab Wien Hbf, 15:00 an Graz Hbf – FÄLLT AUS"
 
 
 @pytest.mark.parametrize(
@@ -500,3 +568,23 @@ def test_empty_line_is_rejected(tmp_path):
     )
     assert "error" in json.loads(result.content)
     assert wl.calls == []
+
+
+def test_search_stops_marks_similar_name(tmp_path):
+    tools = make_tools(tmp_path)
+    call = {"query": "Volks Opa", "source": "wienerlinien"}
+    data = json.loads(run(tools.execute("search_stops", call)).content)
+    assert [stop["name"] for stop in data["stops"]] == ["Volksoper"]
+    assert "Kein genauer Treffer" in data["note"]
+    exact = run(tools.execute("search_stops", {**call, "query": "Volksoper"}))
+    assert "note" not in json.loads(exact.content)
+
+
+def test_oebb_search_suggests_spelling_without_mixing_sources(tmp_path):
+    tools = make_tools(tmp_path)
+    result = run(tools.execute("search_stops", {"query": "Volks Opa", "source": "oebb"}))
+    data = json.loads(result.content)
+    assert "Volksoper" in data["note"]
+    assert [stop["provider"] for stop in data["stops"]] == ["oebb-hafas"]
+    known = run(tools.execute("search_stops", {"query": "Wien Hbf", "source": "oebb"}))
+    assert "note" not in json.loads(known.content)

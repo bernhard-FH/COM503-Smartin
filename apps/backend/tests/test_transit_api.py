@@ -67,3 +67,16 @@ def test_departures_provider_outage_is_502(tmp_path):
     response = client.get("/api/v1/departures", params={"diva": "60201510"})
     assert response.status_code == 502
     assert "Wiener Linien" in response.json()["detail"]
+
+
+def test_nearby_stops_endpoint(tmp_path):
+    client = make_client(tmp_path, FakeProvider())
+    url = "/api/v1/stops/nearby"
+    here = client.post(url, json={"latitude": 48.221, "longitude": 16.34, "accuracy": 20})
+    assert here.status_code == 200
+    (stop,) = here.json()
+    assert stop["name"] == "Währinger Straße-Volksoper"
+    assert stop["distance_m"] == 111
+    # Außerhalb des Umkreises: leere Liste statt einer weit entfernten Haltestelle.
+    assert client.post(url, json={"latitude": 47.07, "longitude": 15.44}).json() == []
+    assert client.post(url, json={"latitude": 91, "longitude": 16.34}).status_code == 422
